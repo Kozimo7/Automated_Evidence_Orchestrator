@@ -1,0 +1,30 @@
+# ── Automated Evidence Orchestrator — Python Dependencies ──
+# Container uses Python 3.12 | Local dev uses Python 3.14
+
+# --- Web Framework ---
+fastapi>=0.115.0
+uvicorn[standard]>=0.34.0
+
+# --- Database (PostgreSQL) ---
+sqlalchemy[asyncio]>=2.0.0
+asyncpg>=0.30.0                  # Async driver for FastAPI
+psycopg[binary]>=3.2.0           # Sync driver for Celery workers
+
+# --- Migrations ---
+alembic>=1.14.0
+
+# --- Task Queue ---
+celery[redis]>=5.4.0
+redis>=5.2.0
+
+# --- FastAPI Utilities ---
+python-multipart>=0.0.18         # Required for file uploads
+pydantic-settings>=2.7.0         # Typed settings from .env
+python-dotenv>=1.0.0             # Loads .env into environment
+
+# --- Document Processing (OCR + Parsing) ---
+unstructured[pdf,docx,image,xlsx,csv]>=0.16.0   # PDF, DOCX, XLSX, image extraction + OCR
+python-magic>=0.4.27                  # File-type detection (uses system libmagic)
+
+# --- Audio/Video Transcription ---
+faster-whisper>=1.1.0            # 4x faster Whisper, lower memory, same accuracy

@@ -1,0 +1,60 @@
+"""
+Application settings loaded from environment variables / .env file.
+
+All settings are configurable — when migrating to AWS, simply swap
+the environment variables (e.g. point DATABASE_URL at an RDS instance).
+"""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Centralised configuration for the Evidence Orchestrator."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # ── Application ──────────────────────────────────────────────
+    APP_NAME: str = "Automated Evidence Orchestrator"
+    APP_VERSION: str = "0.2.0"
+
+    # ── Database (PostgreSQL) ────────────────────────────────────
+    DATABASE_URL: str = "postgresql+asyncpg://evidence_user:evidence_pass@localhost:5432/evidence_db"
+
+    # ── Redis ────────────────────────────────────────────────────
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # ── File Storage ─────────────────────────────────────────────
+    UPLOAD_DIR: str = "./storage/uploads"
+    PROCESSED_DIR: str = "./storage/processed"
+
+    # ── Upload Limits ────────────────────────────────────────────
+    MAX_UPLOAD_SIZE_MB: int = 500
+
+    # ── Whisper (Audio/Video Transcription) ──────────────────────
+    WHISPER_MODEL: str = "base"
+    WHISPER_DEVICE: str = "cpu"
+    WHISPER_COMPUTE_TYPE: str = "int8"
+
+    # ── OCR ──────────────────────────────────────────────────────
+    OCR_LANGUAGES: str = "eng"
+
+    @property
+    def database_url_sync(self) -> str:
+        """Derive a synchronous DB URL for Celery workers."""
+        return self.DATABASE_URL.replace("+asyncpg", "+psycopg")
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance (singleton)."""
+    return Settings()

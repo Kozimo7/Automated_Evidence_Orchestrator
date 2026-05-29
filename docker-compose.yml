@@ -1,0 +1,83 @@
+# Automated Evidence Orchestrator — Full Local Stack
+# Usage: docker-compose up --build
+# Works on both Windows and macOS.
+
+services:
+  # ── Infrastructure ───────────────────────────────────────────
+  postgres:
+    image: postgres:16
+    container_name: evidence_postgres
+    environment:
+      POSTGRES_USER: evidence_user
+      POSTGRES_PASSWORD: evidence_pass
+      POSTGRES_DB: evidence_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evidence_user -d evidence_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: evidence_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Application ──────────────────────────────────────────────
+  api:
+    build: .
+    container_name: evidence_api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app
+      - ./storage:/app/storage
+    ports:
+      - "8000:8000"
+    environment:
+      PYTHONPATH: "/app"
+      DATABASE_URL: "postgresql+asyncpg://evidence_user:evidence_pass@postgres:5432/evidence_db"
+      REDIS_URL: "redis://redis:6379/0"
+      UPLOAD_DIR: "/app/storage/uploads"
+      PROCESSED_DIR: "/app/storage/processed"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    container_name: evidence_worker
+    command: celery -A app.worker.celery_app worker --loglevel=info --pool=solo
+    volumes:
+      - .:/app
+      - ./storage:/app/storage
+      - whisper_cache:/root/.cache/huggingface
+    environment:
+      PYTHONPATH: "/app"
+      DATABASE_URL: "postgresql+asyncpg://evidence_user:evidence_pass@postgres:5432/evidence_db"
+      REDIS_URL: "redis://redis:6379/0"
+      UPLOAD_DIR: "/app/storage/uploads"
+      PROCESSED_DIR: "/app/storage/processed"
+      WHISPER_MODEL: "base"
+      WHISPER_DEVICE: "cpu"
+      WHISPER_COMPUTE_TYPE: "int8"
+      OCR_LANGUAGES: "eng"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  whisper_cache:

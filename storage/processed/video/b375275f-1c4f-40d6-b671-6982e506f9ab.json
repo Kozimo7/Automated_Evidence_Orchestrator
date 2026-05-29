@@ -1,0 +1,82 @@
+{
+  "evidence_id": "b375275f-1c4f-40d6-b671-6982e506f9ab",
+  "file_name": "PXL_20260529_160704234.mp4",
+  "file_type": "video",
+  "source_mime_type": "video/mp4",
+  "original_file_hash": "fd4d62395e7abc7e1e6c2c2ccd17cb9402742ef938073a3324b37030b62fdbcd",
+  "file_size_bytes": 129508815,
+  "language": "en",
+  "extraction_quality_score": 0.728,
+  "upload_timestamp": "2026-05-29T17:32:40.887003+00:00",
+  "metadata": {
+    "author": null,
+    "creation_date": null,
+    "duration_seconds": 26.6
+  },
+  "content": "The trail began to steep and right after the tree line. The era here was considerably thinner carrying a sharp cold bite that cuts straight to our base layers. The head of us, the jagged limestones, peaks, below the brilliant fiery orange in the late afternoon sun. It was the kind of absolute silence you only find at altitude, broken only by the rhythmic crunch of our boots on the loose gravel.",
+  "chunks": [
+    {
+      "chunk_id": 1,
+      "text": "The trail began to steep and right after the tree line. The era here was considerably thinner carrying a sharp cold bite that cuts straight to our base layers. The head of us, the jagged limestones, peaks, below the brilliant fiery orange in the late afternoon sun. It was the kind of absolute silence you only find at altitude, broken only by the rhythmic crunch of our boots on the loose gravel.",
+      "metadata": {
+        "start_time": 0.0,
+        "end_time": 26.4
+      }
+    }
+  ],
+  "pages": [
+    {
+      "page_number": 1,
+      "text": "The trail began to steep and right after the tree line.",
+      "start_time": 0.0,
+      "end_time": 3.84
+    },
+    {
+      "page_number": 2,
+      "text": "The era here was considerably thinner carrying a sharp cold bite that cuts straight to our",
+      "start_time": 3.84,
+      "end_time": 8.72
+    },
+    {
+      "page_number": 3,
+      "text": "base layers.",
+      "start_time": 8.72,
+      "end_time": 9.72
+    },
+    {
+      "page_number": 4,
+      "text": "The head of us, the jagged limestones, peaks, below the brilliant fiery orange in the late",
+      "start_time": 9.72,
+      "end_time": 16.52
+    },
+    {
+      "page_number": 5,
+      "text": "afternoon sun.",
+      "start_time": 16.52,
+      "end_time": 17.52
+    },
+    {
+      "page_number": 6,
+      "text": "It was the kind of absolute silence you only find at altitude, broken only by the rhythmic",
+      "start_time": 17.52,
+      "end_time": 23.56
+    },
+    {
+      "page_number": 7,
+      "text": "crunch of our boots on the loose gravel.",
+      "start_time": 23.56,
+      "end_time": 26.4
+    }
+  ],
+  "processing_history": [
+    {
+      "action": "UPLOADED",
+      "timestamp": "2026-05-29T17:32:40.887003+00:00"
+    },
+    {
+      "action": "TRANSCRIPTION_COMPLETED",
+      "tool": "faster-whisper-v1.2.1",
+      "timestamp": "2026-05-29T17:32:52.151837+00:00"
+    }
+  ]
+}

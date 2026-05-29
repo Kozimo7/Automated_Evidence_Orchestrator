@@ -1,0 +1,82 @@
+{
+  "evidence_id": "98884a6f-9e32-4632-9c30-402915651646",
+  "file_name": "testAudio.mp3",
+  "file_type": "audio",
+  "source_mime_type": "audio/mpeg",
+  "original_file_hash": "d1bc6fc8147d93663e57705d5c31f813a655dea50d18dbfc30e52ff385218457",
+  "file_size_bytes": 466154,
+  "language": "en",
+  "extraction_quality_score": 0.929,
+  "upload_timestamp": "2026-05-29T17:32:41.131505+00:00",
+  "metadata": {
+    "author": null,
+    "creation_date": null,
+    "duration_seconds": 34.99
+  },
+  "content": "The initial ingestion pipeline processed over 5,000 unstructured documents in an underrun hour. However, the optical character recognition flagged several anomalies in the archives financial ledgers. We need to manually verify the bounding boxes on page 42 to ensure that the extraction engine hasn't hallucinated the transaction dates. Please ensure that the audio waveform is picking correctly around minus 12 decibels and verify that the video frame rate remains smooth.",
+  "chunks": [
+    {
+      "chunk_id": 1,
+      "text": "The initial ingestion pipeline processed over 5,000 unstructured documents in an underrun hour. However, the optical character recognition flagged several anomalies in the archives financial ledgers. We need to manually verify the bounding boxes on page 42 to ensure that the extraction engine hasn't hallucinated the transaction dates. Please ensure that the audio waveform is picking correctly around minus 12 decibels and verify that the video frame rate remains smooth.",
+      "metadata": {
+        "start_time": 0.0,
+        "end_time": 34.48
+      }
+    }
+  ],
+  "pages": [
+    {
+      "page_number": 1,
+      "text": "The initial ingestion pipeline processed over 5,000 unstructured documents in an underrun hour.",
+      "start_time": 0.0,
+      "end_time": 7.6
+    },
+    {
+      "page_number": 2,
+      "text": "However, the optical character recognition flagged several anomalies in the archives financial",
+      "start_time": 7.6,
+      "end_time": 12.68
+    },
+    {
+      "page_number": 3,
+      "text": "ledgers.",
+      "start_time": 12.68,
+      "end_time": 13.68
+    },
+    {
+      "page_number": 4,
+      "text": "We need to manually verify the bounding boxes on page 42 to ensure that the extraction",
+      "start_time": 13.68,
+      "end_time": 20.88
+    },
+    {
+      "page_number": 5,
+      "text": "engine hasn't hallucinated the transaction dates.",
+      "start_time": 20.88,
+      "end_time": 24.16
+    },
+    {
+      "page_number": 6,
+      "text": "Please ensure that the audio waveform is picking correctly around minus 12 decibels",
+      "start_time": 24.32,
+      "end_time": 30.48
+    },
+    {
+      "page_number": 7,
+      "text": "and verify that the video frame rate remains smooth.",
+      "start_time": 30.48,
+      "end_time": 34.48
+    }
+  ],
+  "processing_history": [
+    {
+      "action": "UPLOADED",
+      "timestamp": "2026-05-29T17:32:41.131505+00:00"
+    },
+    {
+      "action": "TRANSCRIPTION_COMPLETED",
+      "tool": "faster-whisper-v1.2.1",
+      "timestamp": "2026-05-29T17:32:55.752187+00:00"
+    }
+  ]
+}

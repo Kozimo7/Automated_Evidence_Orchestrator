@@ -1,0 +1,42 @@
+{
+  "evidence_id": "84f90b54-04ee-42b9-9d71-32bb8f75f0db",
+  "file_name": "PXL_20260529_153751667.jpg",
+  "file_type": "photo",
+  "source_mime_type": "image/jpeg",
+  "original_file_hash": "d5025a32f030666486b79082c5294a7cc8d8bcd8ea39ba7677b9477e1b749e5c",
+  "file_size_bytes": 2884979,
+  "language": "eng",
+  "extraction_quality_score": null,
+  "upload_timestamp": "2026-05-29T17:32:41.243318+00:00",
+  "metadata": {
+    "author": null,
+    "creation_date": null
+  },
+  "content": "© Sab SPO G ey",
+  "chunks": [
+    {
+      "chunk_id": 1,
+      "text": "© Sab SPO G ey",
+      "metadata": {
+        "page_number": 1
+      }
+    }
+  ],
+  "pages": [
+    {
+      "page_number": 1,
+      "text": "© Sab SPO G ey"
+    }
+  ],
+  "processing_history": [
+    {
+      "action": "UPLOADED",
+      "timestamp": "2026-05-29T17:32:41.243318+00:00"
+    },
+    {
+      "action": "OCR_COMPLETED",
+      "tool": "unstructured-v0.22.31+tesseract",
+      "timestamp": "2026-05-29T17:33:22.492133+00:00"
+    }
+  ]
+}

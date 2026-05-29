@@ -1,0 +1,42 @@
+{
+  "evidence_id": "ea230630-42df-46fe-9253-8261c9654d9f",
+  "file_name": "afas.txt",
+  "file_type": "text",
+  "source_mime_type": "text/plain",
+  "original_file_hash": "358906f8303f83d99771ac100918cce9922f751569d84d5e66ad49854895eb76",
+  "file_size_bytes": 263,
+  "language": "eng",
+  "extraction_quality_score": null,
+  "upload_timestamp": "2026-05-29T17:32:41.144490+00:00",
+  "metadata": {
+    "author": null,
+    "creation_date": null
+  },
+  "content": "Why does this matter for your dissertation? In your dissertation text, you mentioned that Google Pinpoint excels at handwritten notes. Pinpoint uses Google's proprietary deep-learning Vision models, which are lightyears ahead of classic Tesseract for handwriting.",
+  "chunks": [
+    {
+      "chunk_id": 1,
+      "text": "Why does this matter for your dissertation? In your dissertation text, you mentioned that Google Pinpoint excels at handwritten notes. Pinpoint uses Google's proprietary deep-learning Vision models, which are lightyears ahead of classic Tesseract for handwriting.",
+      "metadata": {
+        "page_number": 1
+      }
+    }
+  ],
+  "pages": [
+    {
+      "page_number": 1,
+      "text": "Why does this matter for your dissertation? In your dissertation text, you mentioned that Google Pinpoint excels at handwritten notes. Pinpoint uses Google's proprietary deep-learning Vision models, which are lightyears ahead of classic Tesseract for handwriting."
+    }
+  ],
+  "processing_history": [
+    {
+      "action": "UPLOADED",
+      "timestamp": "2026-05-29T17:32:41.144490+00:00"
+    },
+    {
+      "action": "OCR_COMPLETED",
+      "tool": "unstructured-v0.22.31+tesseract",
+      "timestamp": "2026-05-29T17:32:58.052818+00:00"
+    }
+  ]
+}

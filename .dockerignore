@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.gitignore
+.env
+storage/uploads/*
+storage/processed/*
+*.md
+.idea/
+.vscode/
+g.py
+d.py
