@@ -48,6 +48,11 @@ services:
       REDIS_URL: "redis://redis:6379/0"
       UPLOAD_DIR: "/app/storage/uploads"
       PROCESSED_DIR: "/app/storage/processed"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-local}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+      AWS_REGION: "${AWS_REGION:-eu-north-1}"
+      S3_BUCKET_NAME: "${S3_BUCKET_NAME:-evidence-orchestrator}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,6 +77,11 @@ services:
       WHISPER_DEVICE: "cpu"
       WHISPER_COMPUTE_TYPE: "int8"
       OCR_LANGUAGES: "eng"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-local}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+      AWS_REGION: "${AWS_REGION:-eu-north-1}"
+      S3_BUCKET_NAME: "${S3_BUCKET_NAME:-evidence-orchestrator}"
     depends_on:
       postgres:
         condition: service_healthy

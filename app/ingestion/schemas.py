@@ -35,4 +35,5 @@ class EvidenceFileOut(BaseModel):
     file_hash: str
     status: str
     storage_path: str
+    processed_storage_path: str | None = None
     uploaded_at: datetime
