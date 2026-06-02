@@ -8,7 +8,6 @@ GET  /api/v1/ingest/{evidence_id} — Check the status of an ingested file.
 import hashlib
 import logging
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
@@ -16,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.storage import get_storage_backend
 from app.ingestion.models import EvidenceFile
 from app.ingestion.schemas import BatchUploadResponse, EvidenceFileOut, UploadResult
 from app.ingestion.tasks import process_file
@@ -58,14 +58,15 @@ def _classify(mime_type: str) -> str:
     response_model=BatchUploadResponse,
     status_code=202,
     summary="Batch upload evidence files",
-    description="Accepts multiple files, hashes them, stores them locally, "
-    "and queues async processing tasks for each.",
+    description="Accepts multiple files, hashes them, stores them via the "
+    "configured storage backend, and queues async processing tasks.",
 )
 async def upload_evidence(
     files: list[UploadFile] = File(..., description="The evidence files to ingest"),
     db: AsyncSession = Depends(get_db),
 ) -> BatchUploadResponse:
     results = []
+    storage = get_storage_backend()
 
     for file in files:
         # ── 1. Read & enforce size limit ─────────────────────────────
@@ -98,14 +99,11 @@ async def upload_evidence(
         mime_type = file.content_type or "application/octet-stream"
         file_type = _classify(mime_type)
 
-        # ── 5. Persist raw file to local storage ─────────────────────
+        # ── 5. Persist raw file to storage backend ───────────────────
         evidence_id = uuid.uuid4()
-        upload_dir = Path(settings.UPLOAD_DIR) / file_type
-        upload_dir.mkdir(parents=True, exist_ok=True)
-
         safe_filename = f"{evidence_id}_{file.filename}"
-        file_path = upload_dir / safe_filename
-        file_path.write_bytes(content)
+        storage_key = f"originals/{file_type}/{safe_filename}"
+        storage.upload(content, storage_key)
 
         # ── 6. Create database record ────────────────────────────────
         evidence = EvidenceFile(
@@ -115,7 +113,7 @@ async def upload_evidence(
             source_mime_type=mime_type,
             file_hash=file_hash,
             status="PENDING",
-            storage_path=str(file_path),
+            storage_path=storage_key,
         )
         db.add(evidence)
         await db.commit()

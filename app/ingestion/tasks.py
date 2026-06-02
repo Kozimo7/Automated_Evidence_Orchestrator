@@ -3,14 +3,21 @@ Celery tasks for the Ingestion module.
 
 Routes files to the appropriate processor (document or audio/video),
 builds the Unified Evidence Schema, and persists the output.
+
+Supports both local and S3 storage backends — the worker downloads the
+original file to a temporary local path (processors need filesystem access),
+processes it, then uploads the result back to the configured backend.
 """
 
 import json
 import logging
+import os
+import tempfile
 from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.database import SyncSessionLocal
+from app.core.storage import get_storage_backend
 from app.ingestion.models import EvidenceFile
 from app.ingestion.processors import get_processor
 from app.ingestion.schema_builder import build_unified_schema
@@ -26,11 +33,15 @@ def process_file(self, evidence_id: str) -> dict:
     Process an uploaded evidence file.
 
     1. Load the record from DB
-    2. Route to the correct processor (document / audio-video)
-    3. Build the Unified Evidence Schema
-    4. Save JSON to storage/processed/ and update DB
+    2. Download the original file from storage to a temp path
+    3. Route to the correct processor (document / audio-video)
+    4. Build the Unified Evidence Schema
+    5. Upload the processed JSON to storage and update DB
+    6. Clean up the temporary file
     """
     logger.info("▶ Starting processing for evidence_id=%s", evidence_id)
+
+    storage = get_storage_backend()
 
     with SyncSessionLocal() as session:
         evidence = session.query(EvidenceFile).filter_by(id=evidence_id).first()
@@ -38,35 +49,52 @@ def process_file(self, evidence_id: str) -> dict:
             logger.error("EvidenceFile not found: %s", evidence_id)
             return {"status": "FAILED", "error": "Record not found in database"}
 
+        tmp_path = None
         try:
             # ── Mark as PROCESSING ───────────────────────────────
             evidence.status = "PROCESSING"
             session.commit()
 
-            # ── Route to the correct processor ───────────────────
+            # ── Download original to a temp file ─────────────────
             logger.info(
-                "Processing file=%s type=%s mime=%s",
+                "Downloading file from storage: %s", evidence.storage_path,
+            )
+            raw_bytes = storage.download(evidence.storage_path)
+            suffix = Path(evidence.file_name).suffix
+            with tempfile.NamedTemporaryFile(
+                delete=False, suffix=suffix, dir=tempfile.gettempdir(),
+            ) as tmp:
+                tmp.write(raw_bytes)
+                tmp_path = tmp.name
+
+            logger.info(
+                "Processing file=%s type=%s mime=%s (temp=%s)",
                 evidence.file_name,
                 evidence.file_type,
                 evidence.source_mime_type,
+                tmp_path,
             )
+
+            # ── Route to the correct processor ───────────────────
             processor = get_processor(evidence.file_type)
-            result = processor.extract(evidence.storage_path, evidence.source_mime_type)
+            result = processor.extract(tmp_path, evidence.source_mime_type)
 
             # ── Build Unified Evidence Schema ────────────────────
-            unified_schema = build_unified_schema(evidence, result)
-
-            # ── Save JSON to storage/processed/ ──────────────────
-            processed_dir = Path(settings.PROCESSED_DIR) / evidence.file_type
-            processed_dir.mkdir(parents=True, exist_ok=True)
-            json_path = processed_dir / f"{evidence_id}.json"
-            json_path.write_text(
-                json.dumps(unified_schema, indent=2, ensure_ascii=False),
-                encoding="utf-8",
+            unified_schema = build_unified_schema(
+                evidence, result, file_size_bytes=len(raw_bytes),
             )
+
+            # ── Upload processed JSON to storage ─────────────────
+            json_bytes = json.dumps(
+                unified_schema, indent=2, ensure_ascii=False,
+            ).encode("utf-8")
+
+            processed_key = f"processed/{evidence.file_type}/{evidence_id}.json"
+            storage.upload(json_bytes, processed_key)
 
             # ── Update DB ────────────────────────────────────────
             evidence.normalised_json = json.dumps(unified_schema, ensure_ascii=False)
+            evidence.processed_storage_path = processed_key
             evidence.status = "COMPLETED"
             session.commit()
 
@@ -79,6 +107,12 @@ def process_file(self, evidence_id: str) -> dict:
                 session.commit()
             logger.exception("Failed processing evidence_id=%s", evidence_id)
             raise self.retry(exc=exc, countdown=30)
+
+        finally:
+            # ── Clean up temporary file ──────────────────────────
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+                logger.debug("Cleaned up temp file: %s", tmp_path)
 
     logger.info("✔ Completed processing for evidence_id=%s", evidence_id)
     return {"status": "COMPLETED", "evidence_id": evidence_id}

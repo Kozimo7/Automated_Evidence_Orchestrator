@@ -28,3 +28,6 @@ python-magic>=0.4.27                  # File-type detection (uses system libmagi
 
 # --- Audio/Video Transcription ---
 faster-whisper>=1.1.0            # 4x faster Whisper, lower memory, same accuracy
+
+# --- AWS ---
+boto3>=1.35.0                    # S3 storage backend

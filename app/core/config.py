@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     # ── OCR ──────────────────────────────────────────────────────
     OCR_LANGUAGES: str = "eng"
 
+    # ── Storage Backend ──────────────────────────────────────────
+    STORAGE_BACKEND: str = "local"  # "local" or "s3"
+
+    # ── AWS / S3 ─────────────────────────────────────────────────
+    AWS_ACCESS_KEY_ID: str | None = None
+    AWS_SECRET_ACCESS_KEY: str | None = None
+    AWS_REGION: str = "eu-north-1"
+    S3_BUCKET_NAME: str = "evidence-orchestrator"
+
     @property
     def database_url_sync(self) -> str:
         """Derive a synchronous DB URL for Celery workers."""

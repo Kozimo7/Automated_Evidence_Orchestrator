@@ -5,6 +5,7 @@ This is the **Ingestion & Normalisation Module** of the Automated Evidence Orche
 ## System Requirements
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
 - (Optional) Postman for API testing.
+- (Optional) An [AWS Account](https://aws.amazon.com/) if using S3 storage.
 
 ## How to Run the Project Locally
 
@@ -23,7 +24,7 @@ DATABASE_URL=postgresql+asyncpg://evidence_user:evidence_pass@postgres:5432/evid
 # Redis
 REDIS_URL=redis://redis:6379/0
 
-# Storage Directories
+# Storage Directories (used when STORAGE_BACKEND=local)
 UPLOAD_DIR=/app/storage/uploads
 PROCESSED_DIR=/app/storage/processed
 
@@ -37,19 +38,75 @@ WHISPER_COMPUTE_TYPE=int8
 
 # OCR Configuration
 OCR_LANGUAGES=eng
+
+# Storage Backend: "local" (filesystem) or "s3" (Amazon S3)
+STORAGE_BACKEND=local
+
+# AWS Configuration (required when STORAGE_BACKEND=s3)
+AWS_ACCESS_KEY_ID=your-access-key-here
+AWS_SECRET_ACCESS_KEY=your-secret-key-here
+AWS_REGION=eu-north-1
+S3_BUCKET_NAME=evidence-orchestrator
 ```
 
-### 3. Spin Up Docker
+### 3. (Optional) Create an S3 Bucket
+If you want to use S3 storage (`STORAGE_BACKEND=s3`), you must create an S3 bucket first.
+
+#### Using the AWS CLI:
+```bash
+# Install the AWS CLI if you haven't already
+# https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+
+# Configure your credentials
+aws configure
+# → Enter your AWS Access Key ID, Secret Access Key, region (eu-north-1), output format (json)
+
+# Create the bucket (eu-north-1 requires LocationConstraint)
+aws s3api create-bucket \
+  --bucket evidence-orchestrator \
+  --region eu-north-1 \
+  --create-bucket-configuration LocationConstraint=eu-north-1
+
+# Verify it was created
+aws s3 ls
+```
+
+#### Using the AWS Console:
+1. Go to the [S3 Console](https://s3.console.aws.amazon.com/s3/).
+2. Click **Create bucket**.
+3. **Bucket name**: `evidence-orchestrator`
+4. **AWS Region**: `EU (Stockholm) eu-north-1`
+5. Leave all other settings as default (Block all public access = ON).
+6. Click **Create bucket**.
+
+### 4. Spin Up Docker
 Build and start the application infrastructure (FastAPI, Celery Worker, PostgreSQL, Redis) in the background:
 ```bash
 docker-compose up --build -d
 ```
 *(Note: The first time you run this, it will take several minutes to download the ML libraries and Docker images).*
 
-### 4. Initialize the Database
+### 5. Initialize the Database
 Because this is a completely local setup, you need to create the database tables using Alembic. Run this command once:
 ```bash
 docker exec evidence_api alembic upgrade head
+```
+
+---
+
+## Storage Backends
+
+The system supports two storage backends, controlled by the `STORAGE_BACKEND` environment variable:
+
+| Backend | Setting | Description |
+|---------|---------|-------------|
+| **Local** | `STORAGE_BACKEND=local` | Files are stored on the local filesystem under `storage/`. Good for development. |
+| **S3** | `STORAGE_BACKEND=s3` | Files are stored in an Amazon S3 bucket. Requires valid AWS credentials. |
+
+Both the **original file** and the **processed JSON output** are stored under a consistent key structure:
+```
+originals/{file_type}/{evidence_id}_{filename}
+processed/{file_type}/{evidence_id}.json
 ```
 
 ---
@@ -72,4 +129,6 @@ You can watch the live processing logs by running:
 docker-compose logs -f worker
 ```
 
-Once a file is finished, the final extracted JSON (with Smart Text Chunking) will appear inside your local `storage/processed/` directory.
+Once a file is finished, the final extracted JSON (with Smart Text Chunking) will appear in either:
+- **Local mode**: your local `storage/processed/` directory.
+- **S3 mode**: the S3 bucket under the `processed/` prefix.

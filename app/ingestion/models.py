@@ -45,6 +45,10 @@ class EvidenceFile(Base):
         Text, nullable=True, default=None,
         comment="Unified Evidence Schema JSON (populated after processing)",
     )
+    processed_storage_path: Mapped[str | None] = mapped_column(
+        String(1000), nullable=True, default=None,
+        comment="Storage key/path for the processed JSON output",
+    )
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
