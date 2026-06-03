@@ -17,6 +17,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.database import async_engine
@@ -47,6 +48,19 @@ app = FastAPI(
         "orchestration, and human-in-the-loop verification."
     ),
     lifespan=lifespan,
+)
+
+# ── CORS — allow the React frontend to talk to the API ──────────
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",   # Vite dev server
+        "http://localhost:3000",   # alternative dev port
+        "http://localhost:4173",   # Vite preview
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # ── Mount module routers ─────────────────────────────────────────

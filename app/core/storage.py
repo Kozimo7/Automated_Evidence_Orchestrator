@@ -41,6 +41,11 @@ class StorageBackend(ABC):
         """Return a human-readable URL or path for *key*."""
         ...
 
+    @abstractmethod
+    def delete(self, key: str) -> None:
+        """Delete the file stored at *key*."""
+        ...
+
 
 # ── Local filesystem backend ────────────────────────────────────────
 
@@ -64,6 +69,14 @@ class LocalStorageBackend(StorageBackend):
 
     def get_url(self, key: str) -> str:
         return str(self._base / key)
+
+    def delete(self, key: str) -> None:
+        path = self._base / key
+        try:
+            path.unlink(missing_ok=True)
+            logger.info("LocalStorage — deleted %s", path)
+        except Exception as e:
+            logger.error("LocalStorage — failed to delete %s: %s", path, e)
 
 
 # ── Amazon S3 backend ───────────────────────────────────────────────
@@ -118,6 +131,13 @@ class S3StorageBackend(StorageBackend):
 
     def get_url(self, key: str) -> str:
         return f"s3://{self._bucket}/{key}"
+
+    def delete(self, key: str) -> None:
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=key)
+            logger.info("S3Storage — deleted s3://%s/%s", self._bucket, key)
+        except Exception as e:
+            logger.error("S3Storage — failed to delete s3://%s/%s: %s", self._bucket, key, e)
 
 
 # ── Factory ─────────────────────────────────────────────────────────
