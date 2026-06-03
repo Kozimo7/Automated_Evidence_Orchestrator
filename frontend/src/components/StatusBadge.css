@@ -1,0 +1,54 @@
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.status-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.badge-pending {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--status-pending);
+}
+.badge-pending .status-badge-dot {
+  background: var(--status-pending);
+  box-shadow: 0 0 4px var(--status-pending);
+}
+
+.badge-processing {
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--status-processing);
+}
+.badge-processing .status-badge-dot {
+  background: var(--status-processing);
+  box-shadow: 0 0 4px var(--status-processing);
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.badge-completed {
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--status-completed);
+}
+.badge-completed .status-badge-dot {
+  background: var(--status-completed);
+  box-shadow: 0 0 4px var(--status-completed);
+}
+
+.badge-failed {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--status-failed);
+}
+.badge-failed .status-badge-dot {
+  background: var(--status-failed);
+  box-shadow: 0 0 4px var(--status-failed);
+}

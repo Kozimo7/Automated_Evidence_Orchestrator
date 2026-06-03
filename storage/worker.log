@@ -1,0 +1,266 @@
+[10:26:12] INFO | celery.worker.consumer.connection — Connected to redis://redis:6379/0
+[10:26:12] INFO | celery.worker.consumer.mingle — mingle: searching for neighbors
+[10:26:13] INFO | celery.worker.consumer.mingle — mingle: all alone
+[10:26:13] INFO | celery.apps.worker — celery@8e8eb2f78e90 ready.
+[10:28:43] INFO | celery.worker.consumer.connection — Connected to redis://redis:6379/0
+[10:28:43] INFO | celery.worker.consumer.mingle — mingle: searching for neighbors
+[10:28:44] INFO | celery.worker.consumer.mingle — mingle: all alone
+[10:28:44] INFO | celery.apps.worker — celery@8e8eb2f78e90 ready.
+[10:30:29] INFO | celery.worker.strategy — Task ingestion.process_file[48908027-ada9-4d0d-8db2-3916c1869abe] received
+[10:30:29] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=40151a4d-6647-42b5-8b2c-3213f7f5762f
+[10:30:29] INFO | app.core.storage — S3Storage — initialised for bucket=evidence-orchestrator region=eu-north-1
+[10:30:29] INFO | app.ingestion.tasks — Downloading file from storage: originals/video/40151a4d-6647-42b5-8b2c-3213f7f5762f_PXL_20260529_160704234.mp4
+[10:30:39] INFO | app.core.storage — S3Storage — downloaded 129508815 bytes ← s3://evidence-orchestrator/originals/video/40151a4d-6647-42b5-8b2c-3213f7f5762f_PXL_20260529_160704234.mp4
+[10:30:39] INFO | app.ingestion.tasks — Processing file=PXL_20260529_160704234.mp4 type=video mime=video/mp4 (temp=/tmp/tmp7tzf059w.mp4)
+[10:30:45] INFO | app.ingestion.processors.audio_video — Loading Whisper model=base device=cpu compute_type=int8 (first load may download the model — this is normal)
+[10:30:46] INFO | httpx — HTTP Request: GET https://huggingface.co/api/models/Systran/faster-whisper-base/revision/main "HTTP/1.1 200 OK"
+[10:30:46] INFO | app.ingestion.processors.audio_video — Transcribing: /tmp/tmp7tzf059w.mp4
+[10:30:47] INFO | faster_whisper — Processing audio with duration 00:26.603
+[10:30:47] INFO | faster_whisper — Detected language 'en' with probability 0.73
+[10:30:49] INFO | app.ingestion.processors.audio_video — Grouping segments into semantic chunks (~1000 chars)...
+[10:30:49] INFO | app.ingestion.processors.audio_video — Transcribed 7 segments, 397 chars, lang=en from /tmp/tmp7tzf059w.mp4
+[10:30:50] INFO | app.core.storage — S3Storage — uploaded 2875 bytes → s3://evidence-orchestrator/processed/video/40151a4d-6647-42b5-8b2c-3213f7f5762f.json
+[10:30:50] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=40151a4d-6647-42b5-8b2c-3213f7f5762f
+[10:30:50] INFO | celery.app.trace — Task ingestion.process_file[48908027-ada9-4d0d-8db2-3916c1869abe] succeeded in 21.19992651099983s: {'status': 'COMPLETED', 'evidence_id': '40151a4d-6647-42b5-8b2c-3213f7f5762f'}
+[10:30:50] INFO | celery.worker.strategy — Task ingestion.process_file[46998c95-10ed-43a6-a45d-86958432c231] received
+[10:30:50] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=fa5fd3d8-74cb-45aa-ad46-8757c2a636ff
+[10:30:50] INFO | app.ingestion.tasks — Downloading file from storage: originals/audio/fa5fd3d8-74cb-45aa-ad46-8757c2a636ff_testAudio.mp3
+[10:30:50] INFO | app.core.storage — S3Storage — downloaded 466154 bytes ← s3://evidence-orchestrator/originals/audio/fa5fd3d8-74cb-45aa-ad46-8757c2a636ff_testAudio.mp3
+[10:30:50] INFO | app.ingestion.tasks — Processing file=testAudio.mp3 type=audio mime=audio/mpeg (temp=/tmp/tmphnsxo521.mp3)
+[10:30:50] INFO | app.ingestion.processors.audio_video — Transcribing: /tmp/tmphnsxo521.mp3
+[10:30:50] INFO | faster_whisper — Processing audio with duration 00:34.990
+[10:30:51] INFO | faster_whisper — Detected language 'en' with probability 0.93
+[10:30:54] INFO | app.ingestion.processors.audio_video — Grouping segments into semantic chunks (~1000 chars)...
+[10:30:54] INFO | app.ingestion.processors.audio_video — Transcribed 7 segments, 473 chars, lang=en from /tmp/tmphnsxo521.mp3
+[10:30:54] INFO | app.core.storage — S3Storage — uploaded 3093 bytes → s3://evidence-orchestrator/processed/audio/fa5fd3d8-74cb-45aa-ad46-8757c2a636ff.json
+[10:30:54] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=fa5fd3d8-74cb-45aa-ad46-8757c2a636ff
+[10:30:54] INFO | celery.app.trace — Task ingestion.process_file[46998c95-10ed-43a6-a45d-86958432c231] succeeded in 4.037795874999574s: {'status': 'COMPLETED', 'evidence_id': 'fa5fd3d8-74cb-45aa-ad46-8757c2a636ff'}
+[10:30:54] INFO | celery.worker.strategy — Task ingestion.process_file[353116a9-5842-4ae5-a2f1-41579edfc720] received
+[10:30:54] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=c18e8079-f59d-499c-9084-7611f0e408b7
+[10:30:54] INFO | app.ingestion.tasks — Downloading file from storage: originals/text/c18e8079-f59d-499c-9084-7611f0e408b7_afas.txt
+[10:30:54] INFO | app.core.storage — S3Storage — downloaded 263 bytes ← s3://evidence-orchestrator/originals/text/c18e8079-f59d-499c-9084-7611f0e408b7_afas.txt
+[10:30:54] INFO | app.ingestion.tasks — Processing file=afas.txt type=text mime=text/plain (temp=/tmp/tmpqytaaxbn.txt)
+[10:30:54] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpqytaaxbn.txt
+[10:30:54] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:30:54] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:30:56] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:30:56] INFO | app.ingestion.processors.document — Extracted 1 pages, 263 chars from /tmp/tmpqytaaxbn.txt
+[10:30:56] INFO | app.core.storage — S3Storage — uploaded 1719 bytes → s3://evidence-orchestrator/processed/text/c18e8079-f59d-499c-9084-7611f0e408b7.json
+[10:30:56] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=c18e8079-f59d-499c-9084-7611f0e408b7
+[10:30:56] INFO | celery.app.trace — Task ingestion.process_file[353116a9-5842-4ae5-a2f1-41579edfc720] succeeded in 2.462530099000105s: {'status': 'COMPLETED', 'evidence_id': 'c18e8079-f59d-499c-9084-7611f0e408b7'}
+[10:30:56] INFO | celery.worker.strategy — Task ingestion.process_file[65b1259d-3485-46ff-b48f-2ebea4e46cad] received
+[10:30:56] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=2d020cbc-3f91-453c-815d-684300c2616c
+[10:30:56] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/2d020cbc-3f91-453c-815d-684300c2616c_PXL_20260529_153439416.jpg
+[10:30:57] INFO | app.core.storage — S3Storage — downloaded 6007136 bytes ← s3://evidence-orchestrator/originals/photo/2d020cbc-3f91-453c-815d-684300c2616c_PXL_20260529_153439416.jpg
+[10:30:57] INFO | app.ingestion.tasks — Processing file=PXL_20260529_153439416.jpg type=photo mime=image/jpeg (temp=/tmp/tmpttteawi9.jpg)
+[10:30:57] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpttteawi9.jpg
+[10:30:57] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:30:57] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:31:01] INFO | httpx — HTTP Request: HEAD https://huggingface.co/unstructuredio/yolo_x_layout/resolve/main/yolox_l0.05.onnx "HTTP/1.1 302 Found"
+[10:31:01] WARNING | huggingface_hub.utils._http — Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[10:31:02] INFO | unstructured_inference — Reading image file: /tmp/tmpttteawi9.jpg ...
+[10:31:10] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:31:10] INFO | app.ingestion.processors.document — Extracted 1 pages, 1065 chars from /tmp/tmpttteawi9.jpg
+[10:31:10] INFO | app.core.storage — S3Storage — uploaded 4369 bytes → s3://evidence-orchestrator/processed/photo/2d020cbc-3f91-453c-815d-684300c2616c.json
+[10:31:10] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=2d020cbc-3f91-453c-815d-684300c2616c
+[10:31:11] INFO | celery.app.trace — Task ingestion.process_file[65b1259d-3485-46ff-b48f-2ebea4e46cad] succeeded in 14.216518940999777s: {'status': 'COMPLETED', 'evidence_id': '2d020cbc-3f91-453c-815d-684300c2616c'}
+[10:31:11] INFO | celery.worker.strategy — Task ingestion.process_file[c68df6ac-2f10-4b3e-9210-06451debfc82] received
+[10:31:11] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=f2e1c949-def7-4861-ad1a-409ee58db3fd
+[10:31:11] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/f2e1c949-def7-4861-ad1a-409ee58db3fd_PXL_20260529_153751667.jpg
+[10:31:11] INFO | app.core.storage — S3Storage — downloaded 2884979 bytes ← s3://evidence-orchestrator/originals/photo/f2e1c949-def7-4861-ad1a-409ee58db3fd_PXL_20260529_153751667.jpg
+[10:31:11] INFO | app.ingestion.tasks — Processing file=PXL_20260529_153751667.jpg type=photo mime=image/jpeg (temp=/tmp/tmpanh9zfvh.jpg)
+[10:31:11] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpanh9zfvh.jpg
+[10:31:11] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:31:11] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:31:11] INFO | unstructured_inference — Reading image file: /tmp/tmpanh9zfvh.jpg ...
+[10:31:19] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:31:19] INFO | app.ingestion.processors.document — Extracted 1 pages, 14 chars from /tmp/tmpanh9zfvh.jpg
+[10:31:19] INFO | app.core.storage — S3Storage — uploaded 998 bytes → s3://evidence-orchestrator/processed/photo/f2e1c949-def7-4861-ad1a-409ee58db3fd.json
+[10:31:19] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=f2e1c949-def7-4861-ad1a-409ee58db3fd
+[10:31:19] INFO | celery.app.trace — Task ingestion.process_file[c68df6ac-2f10-4b3e-9210-06451debfc82] succeeded in 8.80415737200019s: {'status': 'COMPLETED', 'evidence_id': 'f2e1c949-def7-4861-ad1a-409ee58db3fd'}
+[10:31:19] INFO | celery.worker.strategy — Task ingestion.process_file[7f435c7d-8aa9-4c5d-94c9-86e511ee3627] received
+[10:31:19] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=7629d8ad-c211-4a66-b859-bca00990b836
+[10:31:19] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/7629d8ad-c211-4a66-b859-bca00990b836_Screenshot_20260529-183503.png
+[10:31:20] INFO | app.core.storage — S3Storage — downloaded 399460 bytes ← s3://evidence-orchestrator/originals/photo/7629d8ad-c211-4a66-b859-bca00990b836_Screenshot_20260529-183503.png
+[10:31:20] INFO | app.ingestion.tasks — Processing file=Screenshot_20260529-183503.png type=photo mime=image/png (temp=/tmp/tmpextgaj17.png)
+[10:31:20] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpextgaj17.png
+[10:31:20] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:31:20] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:31:20] INFO | unstructured_inference — Reading image file: /tmp/tmpextgaj17.png ...
+[10:31:22] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:31:22] INFO | app.ingestion.processors.document — Extracted 1 pages, 1125 chars from /tmp/tmpextgaj17.png
+[10:31:22] INFO | app.core.storage — S3Storage — uploaded 4694 bytes → s3://evidence-orchestrator/processed/photo/7629d8ad-c211-4a66-b859-bca00990b836.json
+[10:31:22] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=7629d8ad-c211-4a66-b859-bca00990b836
+[10:31:22] INFO | celery.app.trace — Task ingestion.process_file[7f435c7d-8aa9-4c5d-94c9-86e511ee3627] succeeded in 2.9826320049996866s: {'status': 'COMPLETED', 'evidence_id': '7629d8ad-c211-4a66-b859-bca00990b836'}
+[10:31:22] INFO | celery.worker.strategy — Task ingestion.process_file[d2615a24-f8f3-4055-b5e6-53818e4c9d93] received
+[10:31:22] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=3586ebf6-9b5a-4e0f-a78e-995e7e478747
+[10:31:22] INFO | app.ingestion.tasks — Downloading file from storage: originals/spreadsheet/3586ebf6-9b5a-4e0f-a78e-995e7e478747_random_test_data.xlsx
+[10:31:22] INFO | app.core.storage — S3Storage — downloaded 10450 bytes ← s3://evidence-orchestrator/originals/spreadsheet/3586ebf6-9b5a-4e0f-a78e-995e7e478747_random_test_data.xlsx
+[10:31:22] INFO | app.ingestion.tasks — Processing file=random_test_data.xlsx type=spreadsheet mime=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet (temp=/tmp/tmperw77jpu.xlsx)
+[10:31:22] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmperw77jpu.xlsx
+[10:31:22] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:31:22] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:31:23] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:31:23] INFO | app.ingestion.processors.document — Extracted 1 pages, 7562 chars from /tmp/tmperw77jpu.xlsx
+[10:31:23] INFO | app.core.storage — S3Storage — uploaded 25365 bytes → s3://evidence-orchestrator/processed/spreadsheet/3586ebf6-9b5a-4e0f-a78e-995e7e478747.json
+[10:31:23] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=3586ebf6-9b5a-4e0f-a78e-995e7e478747
+[10:31:23] INFO | celery.app.trace — Task ingestion.process_file[d2615a24-f8f3-4055-b5e6-53818e4c9d93] succeeded in 0.8544679730002827s: {'status': 'COMPLETED', 'evidence_id': '3586ebf6-9b5a-4e0f-a78e-995e7e478747'}
+[10:31:23] INFO | celery.worker.strategy — Task ingestion.process_file[b8ca2e97-7648-4c20-a60d-8e5cee824d74] received
+[10:31:23] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=b8c3d3fe-bf58-480c-baac-5ec7e7a4868c
+[10:31:23] INFO | app.ingestion.tasks — Downloading file from storage: originals/pdf/b8c3d3fe-bf58-480c-baac-5ec7e7a4868c_Research_Report___Cosmin___Vlad.pdf
+[10:31:23] INFO | app.core.storage — S3Storage — downloaded 246515 bytes ← s3://evidence-orchestrator/originals/pdf/b8c3d3fe-bf58-480c-baac-5ec7e7a4868c_Research_Report___Cosmin___Vlad.pdf
+[10:31:23] INFO | app.ingestion.tasks — Processing file=Research_Report___Cosmin___Vlad.pdf type=pdf mime=application/pdf (temp=/tmp/tmpyb7g_b3a.pdf)
+[10:31:23] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpyb7g_b3a.pdf
+[10:31:23] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:31:23] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:31:23] INFO | pikepdf._core — pikepdf C++ to Python logger bridge initialized
+[10:31:28] INFO | unstructured_inference — Reading PDF for file: /tmp/tmpyb7g_b3a.pdf ...
+[10:32:44] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:32:44] INFO | app.ingestion.processors.document — Extracted 17 pages, 28662 chars from /tmp/tmpyb7g_b3a.pdf
+[10:32:45] INFO | app.core.storage — S3Storage — uploaded 97529 bytes → s3://evidence-orchestrator/processed/pdf/b8c3d3fe-bf58-480c-baac-5ec7e7a4868c.json
+[10:32:45] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=b8c3d3fe-bf58-480c-baac-5ec7e7a4868c
+[10:32:45] INFO | celery.app.trace — Task ingestion.process_file[b8ca2e97-7648-4c20-a60d-8e5cee824d74] succeeded in 81.59599115499987s: {'status': 'COMPLETED', 'evidence_id': 'b8c3d3fe-bf58-480c-baac-5ec7e7a4868c'}
+[10:32:45] INFO | celery.worker.strategy — Task ingestion.process_file[9651da35-ee4f-47d6-9e9e-eddfd09cd3fe] received
+[10:32:45] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=7d34cea1-0a3f-443d-bd2f-68d180ac31f0
+[10:32:45] INFO | app.ingestion.tasks — Downloading file from storage: originals/document/7d34cea1-0a3f-443d-bd2f-68d180ac31f0_Documentatie Proiect ISI - Evidenta Cursuri Online.docx
+[10:32:46] INFO | app.core.storage — S3Storage — downloaded 5131593 bytes ← s3://evidence-orchestrator/originals/document/7d34cea1-0a3f-443d-bd2f-68d180ac31f0_Documentatie Proiect ISI - Evidenta Cursuri Online.docx
+[10:32:46] INFO | app.ingestion.tasks — Processing file=Documentatie Proiect ISI - Evidenta Cursuri Online.docx type=document mime=application/vnd.openxmlformats-officedocument.wordprocessingml.document (temp=/tmp/tmpga9mtn9w.docx)
+[10:32:46] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpga9mtn9w.docx
+[10:32:46] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:32:46] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:32:46] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:32:46] INFO | app.ingestion.processors.document — Extracted 10 pages, 12008 chars from /tmp/tmpga9mtn9w.docx
+[10:32:46] INFO | app.core.storage — S3Storage — uploaded 41334 bytes → s3://evidence-orchestrator/processed/document/7d34cea1-0a3f-443d-bd2f-68d180ac31f0.json
+[10:32:46] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=7d34cea1-0a3f-443d-bd2f-68d180ac31f0
+[10:32:46] INFO | celery.app.trace — Task ingestion.process_file[9651da35-ee4f-47d6-9e9e-eddfd09cd3fe] succeeded in 1.4908067129999836s: {'status': 'COMPLETED', 'evidence_id': '7d34cea1-0a3f-443d-bd2f-68d180ac31f0'}
+[10:37:24] INFO | celery.worker.consumer.connection — Connected to redis://redis:6379/0
+[10:37:24] INFO | celery.worker.consumer.mingle — mingle: searching for neighbors
+[10:37:25] INFO | celery.worker.consumer.mingle — mingle: all alone
+[10:37:25] INFO | celery.apps.worker — celery@8e8eb2f78e90 ready.
+[10:37:53] INFO | celery.worker.strategy — Task ingestion.process_file[9f66ded3-7ed2-4935-a905-44981358a1b3] received
+[10:37:53] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=871a536c-7dad-4360-9d03-64776c98628b
+[10:37:53] INFO | app.core.storage — S3Storage — initialised for bucket=evidence-orchestrator region=eu-north-1
+[10:37:53] INFO | app.ingestion.tasks — Downloading file from storage: originals/video/871a536c-7dad-4360-9d03-64776c98628b_PXL_20260529_160704234.mp4
+[10:38:04] INFO | app.core.storage — S3Storage — downloaded 129508815 bytes ← s3://evidence-orchestrator/originals/video/871a536c-7dad-4360-9d03-64776c98628b_PXL_20260529_160704234.mp4
+[10:38:04] INFO | app.ingestion.tasks — Processing file=PXL_20260529_160704234.mp4 type=video mime=video/mp4 (temp=/tmp/tmpt4st1a_x.mp4)
+[10:38:07] INFO | app.ingestion.processors.audio_video — Loading Whisper model=base device=cpu compute_type=int8 (first load may download the model — this is normal)
+[10:38:08] INFO | httpx — HTTP Request: GET https://huggingface.co/api/models/Systran/faster-whisper-base/revision/main "HTTP/1.1 200 OK"
+[10:38:08] INFO | app.ingestion.processors.audio_video — Transcribing: /tmp/tmpt4st1a_x.mp4
+[10:38:08] INFO | faster_whisper — Processing audio with duration 00:26.603
+[10:38:09] INFO | faster_whisper — Detected language 'en' with probability 0.73
+[10:38:11] INFO | app.ingestion.processors.audio_video — Grouping segments into semantic chunks (~1000 chars)...
+[10:38:11] INFO | app.ingestion.processors.audio_video — Transcribed 7 segments, 397 chars, lang=en from /tmp/tmpt4st1a_x.mp4
+[10:38:12] INFO | app.core.storage — S3Storage — uploaded 2875 bytes → s3://evidence-orchestrator/processed/video/871a536c-7dad-4360-9d03-64776c98628b.json
+[10:38:12] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=871a536c-7dad-4360-9d03-64776c98628b
+[10:38:12] INFO | celery.app.trace — Task ingestion.process_file[9f66ded3-7ed2-4935-a905-44981358a1b3] succeeded in 18.81361529499918s: {'status': 'COMPLETED', 'evidence_id': '871a536c-7dad-4360-9d03-64776c98628b'}
+[10:38:12] INFO | celery.worker.strategy — Task ingestion.process_file[e754eefc-bc2b-4fbd-9b16-ccd5e79a9ae8] received
+[10:38:12] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=ebfa7fbf-2f1e-442a-9096-beb1e8222665
+[10:38:12] INFO | app.ingestion.tasks — Downloading file from storage: originals/audio/ebfa7fbf-2f1e-442a-9096-beb1e8222665_testAudio.mp3
+[10:38:12] INFO | app.core.storage — S3Storage — downloaded 466154 bytes ← s3://evidence-orchestrator/originals/audio/ebfa7fbf-2f1e-442a-9096-beb1e8222665_testAudio.mp3
+[10:38:12] INFO | app.ingestion.tasks — Processing file=testAudio.mp3 type=audio mime=audio/mpeg (temp=/tmp/tmpzey8rr_l.mp3)
+[10:38:12] INFO | app.ingestion.processors.audio_video — Transcribing: /tmp/tmpzey8rr_l.mp3
+[10:38:12] INFO | faster_whisper — Processing audio with duration 00:34.990
+[10:38:13] INFO | faster_whisper — Detected language 'en' with probability 0.93
+[10:38:16] INFO | app.ingestion.processors.audio_video — Grouping segments into semantic chunks (~1000 chars)...
+[10:38:16] INFO | app.ingestion.processors.audio_video — Transcribed 7 segments, 473 chars, lang=en from /tmp/tmpzey8rr_l.mp3
+[10:38:16] INFO | app.core.storage — S3Storage — uploaded 3093 bytes → s3://evidence-orchestrator/processed/audio/ebfa7fbf-2f1e-442a-9096-beb1e8222665.json
+[10:38:16] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=ebfa7fbf-2f1e-442a-9096-beb1e8222665
+[10:38:16] INFO | celery.app.trace — Task ingestion.process_file[e754eefc-bc2b-4fbd-9b16-ccd5e79a9ae8] succeeded in 3.963262835000023s: {'status': 'COMPLETED', 'evidence_id': 'ebfa7fbf-2f1e-442a-9096-beb1e8222665'}
+[10:38:16] INFO | celery.worker.strategy — Task ingestion.process_file[669b524d-a77f-411c-a11b-2868119b0373] received
+[10:38:16] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=ca6baf8e-1ccf-41e0-b4ff-5620b9e47420
+[10:38:16] INFO | app.ingestion.tasks — Downloading file from storage: originals/text/ca6baf8e-1ccf-41e0-b4ff-5620b9e47420_afas.txt
+[10:38:16] INFO | app.core.storage — S3Storage — downloaded 263 bytes ← s3://evidence-orchestrator/originals/text/ca6baf8e-1ccf-41e0-b4ff-5620b9e47420_afas.txt
+[10:38:16] INFO | app.ingestion.tasks — Processing file=afas.txt type=text mime=text/plain (temp=/tmp/tmpace6a251.txt)
+[10:38:16] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpace6a251.txt
+[10:38:16] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:16] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:18] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:38:18] INFO | app.ingestion.processors.document — Extracted 1 pages, 263 chars from /tmp/tmpace6a251.txt
+[10:38:18] INFO | app.core.storage — S3Storage — uploaded 1719 bytes → s3://evidence-orchestrator/processed/text/ca6baf8e-1ccf-41e0-b4ff-5620b9e47420.json
+[10:38:18] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=ca6baf8e-1ccf-41e0-b4ff-5620b9e47420
+[10:38:18] INFO | celery.app.trace — Task ingestion.process_file[669b524d-a77f-411c-a11b-2868119b0373] succeeded in 2.025550897999892s: {'status': 'COMPLETED', 'evidence_id': 'ca6baf8e-1ccf-41e0-b4ff-5620b9e47420'}
+[10:38:18] INFO | celery.worker.strategy — Task ingestion.process_file[2dde5fe5-38da-4187-b3b5-4f56d06e45d8] received
+[10:38:18] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=ccb3f96b-3a13-4406-982f-02abddcc8414
+[10:38:18] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/ccb3f96b-3a13-4406-982f-02abddcc8414_PXL_20260529_153439416.jpg
+[10:38:19] INFO | app.core.storage — S3Storage — downloaded 6007136 bytes ← s3://evidence-orchestrator/originals/photo/ccb3f96b-3a13-4406-982f-02abddcc8414_PXL_20260529_153439416.jpg
+[10:38:19] INFO | app.ingestion.tasks — Processing file=PXL_20260529_153439416.jpg type=photo mime=image/jpeg (temp=/tmp/tmpsjxrua69.jpg)
+[10:38:19] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpsjxrua69.jpg
+[10:38:19] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:19] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:21] INFO | httpx — HTTP Request: HEAD https://huggingface.co/unstructuredio/yolo_x_layout/resolve/main/yolox_l0.05.onnx "HTTP/1.1 302 Found"
+[10:38:21] WARNING | huggingface_hub.utils._http — Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[10:38:22] INFO | unstructured_inference — Reading image file: /tmp/tmpsjxrua69.jpg ...
+[10:38:30] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:38:30] INFO | app.ingestion.processors.document — Extracted 1 pages, 1065 chars from /tmp/tmpsjxrua69.jpg
+[10:38:30] INFO | app.core.storage — S3Storage — uploaded 4369 bytes → s3://evidence-orchestrator/processed/photo/ccb3f96b-3a13-4406-982f-02abddcc8414.json
+[10:38:30] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=ccb3f96b-3a13-4406-982f-02abddcc8414
+[10:38:30] INFO | celery.app.trace — Task ingestion.process_file[2dde5fe5-38da-4187-b3b5-4f56d06e45d8] succeeded in 12.624561793999419s: {'status': 'COMPLETED', 'evidence_id': 'ccb3f96b-3a13-4406-982f-02abddcc8414'}
+[10:38:30] INFO | celery.worker.strategy — Task ingestion.process_file[03131d18-6729-4899-aad1-d0536a1031ad] received
+[10:38:30] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=fb69216a-84c5-4d88-aadc-df6faef18645
+[10:38:30] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/fb69216a-84c5-4d88-aadc-df6faef18645_PXL_20260529_153751667.jpg
+[10:38:31] INFO | app.core.storage — S3Storage — downloaded 2884979 bytes ← s3://evidence-orchestrator/originals/photo/fb69216a-84c5-4d88-aadc-df6faef18645_PXL_20260529_153751667.jpg
+[10:38:31] INFO | app.ingestion.tasks — Processing file=PXL_20260529_153751667.jpg type=photo mime=image/jpeg (temp=/tmp/tmpmopkpcrh.jpg)
+[10:38:31] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpmopkpcrh.jpg
+[10:38:31] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:31] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:31] INFO | unstructured_inference — Reading image file: /tmp/tmpmopkpcrh.jpg ...
+[10:38:39] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:38:39] INFO | app.ingestion.processors.document — Extracted 1 pages, 14 chars from /tmp/tmpmopkpcrh.jpg
+[10:38:39] INFO | app.core.storage — S3Storage — uploaded 998 bytes → s3://evidence-orchestrator/processed/photo/fb69216a-84c5-4d88-aadc-df6faef18645.json
+[10:38:39] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=fb69216a-84c5-4d88-aadc-df6faef18645
+[10:38:39] INFO | celery.app.trace — Task ingestion.process_file[03131d18-6729-4899-aad1-d0536a1031ad] succeeded in 8.81965227299952s: {'status': 'COMPLETED', 'evidence_id': 'fb69216a-84c5-4d88-aadc-df6faef18645'}
+[10:38:39] INFO | celery.worker.strategy — Task ingestion.process_file[e5dd849e-19eb-404c-b4ac-d258e8343e45] received
+[10:38:39] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=dbfb7098-c689-4fb8-afba-8e2922807247
+[10:38:39] INFO | app.ingestion.tasks — Downloading file from storage: originals/photo/dbfb7098-c689-4fb8-afba-8e2922807247_Screenshot_20260529-183503.png
+[10:38:40] INFO | app.core.storage — S3Storage — downloaded 399460 bytes ← s3://evidence-orchestrator/originals/photo/dbfb7098-c689-4fb8-afba-8e2922807247_Screenshot_20260529-183503.png
+[10:38:40] INFO | app.ingestion.tasks — Processing file=Screenshot_20260529-183503.png type=photo mime=image/png (temp=/tmp/tmpvgdkmq4a.png)
+[10:38:40] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpvgdkmq4a.png
+[10:38:40] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:40] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:40] INFO | unstructured_inference — Reading image file: /tmp/tmpvgdkmq4a.png ...
+[10:38:42] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:38:42] INFO | app.ingestion.processors.document — Extracted 1 pages, 1125 chars from /tmp/tmpvgdkmq4a.png
+[10:38:42] INFO | app.core.storage — S3Storage — uploaded 4694 bytes → s3://evidence-orchestrator/processed/photo/dbfb7098-c689-4fb8-afba-8e2922807247.json
+[10:38:42] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=dbfb7098-c689-4fb8-afba-8e2922807247
+[10:38:42] INFO | celery.app.trace — Task ingestion.process_file[e5dd849e-19eb-404c-b4ac-d258e8343e45] succeeded in 3.216394379999656s: {'status': 'COMPLETED', 'evidence_id': 'dbfb7098-c689-4fb8-afba-8e2922807247'}
+[10:38:42] INFO | celery.worker.strategy — Task ingestion.process_file[f540dc43-fc38-4e65-80e3-681620100abc] received
+[10:38:42] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=3f5f72cc-2f6c-4a25-9b71-0c7cc4513211
+[10:38:42] INFO | app.ingestion.tasks — Downloading file from storage: originals/spreadsheet/3f5f72cc-2f6c-4a25-9b71-0c7cc4513211_random_test_data.xlsx
+[10:38:43] INFO | app.core.storage — S3Storage — downloaded 10450 bytes ← s3://evidence-orchestrator/originals/spreadsheet/3f5f72cc-2f6c-4a25-9b71-0c7cc4513211_random_test_data.xlsx
+[10:38:43] INFO | app.ingestion.tasks — Processing file=random_test_data.xlsx type=spreadsheet mime=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet (temp=/tmp/tmpnhl4y5r9.xlsx)
+[10:38:43] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmpnhl4y5r9.xlsx
+[10:38:43] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:43] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:43] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:38:43] INFO | app.ingestion.processors.document — Extracted 1 pages, 7562 chars from /tmp/tmpnhl4y5r9.xlsx
+[10:38:43] INFO | app.core.storage — S3Storage — uploaded 25365 bytes → s3://evidence-orchestrator/processed/spreadsheet/3f5f72cc-2f6c-4a25-9b71-0c7cc4513211.json
+[10:38:43] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=3f5f72cc-2f6c-4a25-9b71-0c7cc4513211
+[10:38:43] INFO | celery.app.trace — Task ingestion.process_file[f540dc43-fc38-4e65-80e3-681620100abc] succeeded in 0.6455897590003588s: {'status': 'COMPLETED', 'evidence_id': '3f5f72cc-2f6c-4a25-9b71-0c7cc4513211'}
+[10:38:43] INFO | celery.worker.strategy — Task ingestion.process_file[01534f02-fa26-4656-abf5-42f99c8257cc] received
+[10:38:43] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=7ee252ee-2943-477a-b93a-0bb15c37bd52
+[10:38:43] INFO | app.ingestion.tasks — Downloading file from storage: originals/pdf/7ee252ee-2943-477a-b93a-0bb15c37bd52_Research_Report___Cosmin___Vlad.pdf
+[10:38:43] INFO | app.core.storage — S3Storage — downloaded 246515 bytes ← s3://evidence-orchestrator/originals/pdf/7ee252ee-2943-477a-b93a-0bb15c37bd52_Research_Report___Cosmin___Vlad.pdf
+[10:38:43] INFO | app.ingestion.tasks — Processing file=Research_Report___Cosmin___Vlad.pdf type=pdf mime=application/pdf (temp=/tmp/tmp8go0sbnq.pdf)
+[10:38:43] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmp8go0sbnq.pdf
+[10:38:43] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:38:43] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:38:43] INFO | pikepdf._core — pikepdf C++ to Python logger bridge initialized
+[10:38:48] INFO | unstructured_inference — Reading PDF for file: /tmp/tmp8go0sbnq.pdf ...
+[10:40:05] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:40:05] INFO | app.ingestion.processors.document — Extracted 17 pages, 28662 chars from /tmp/tmp8go0sbnq.pdf
+[10:40:06] INFO | app.core.storage — S3Storage — uploaded 97529 bytes → s3://evidence-orchestrator/processed/pdf/7ee252ee-2943-477a-b93a-0bb15c37bd52.json
+[10:40:06] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=7ee252ee-2943-477a-b93a-0bb15c37bd52
+[10:40:06] INFO | celery.app.trace — Task ingestion.process_file[01534f02-fa26-4656-abf5-42f99c8257cc] succeeded in 82.5775887789996s: {'status': 'COMPLETED', 'evidence_id': '7ee252ee-2943-477a-b93a-0bb15c37bd52'}
+[10:40:06] INFO | celery.worker.strategy — Task ingestion.process_file[b170b2df-75c4-48d5-bf6f-f1bf7939f545] received
+[10:40:06] INFO | app.ingestion.tasks — ▶ Starting processing for evidence_id=e739f801-d49b-4b71-b02e-83b4088f40c6
+[10:40:06] INFO | app.ingestion.tasks — Downloading file from storage: originals/document/e739f801-d49b-4b71-b02e-83b4088f40c6_Documentatie Proiect ISI - Evidenta Cursuri Online.docx
+[10:40:06] INFO | app.core.storage — S3Storage — downloaded 5131593 bytes ← s3://evidence-orchestrator/originals/document/e739f801-d49b-4b71-b02e-83b4088f40c6_Documentatie Proiect ISI - Evidenta Cursuri Online.docx
+[10:40:06] INFO | app.ingestion.tasks — Processing file=Documentatie Proiect ISI - Evidenta Cursuri Online.docx type=document mime=application/vnd.openxmlformats-officedocument.wordprocessingml.document (temp=/tmp/tmp__8bryv5.docx)
+[10:40:06] INFO | app.ingestion.processors.document — Partitioning document (strategy=hi_res): /tmp/tmp__8bryv5.docx
+[10:40:06] WARNING | unstructured — The ocr_languages kwarg will be deprecated in a future version of unstructured. Please use languages instead.
+[10:40:06] WARNING | unstructured — Only one of languages and ocr_languages should be specified. languages is preferred. ocr_languages is marked for deprecation.
+[10:40:07] INFO | app.ingestion.processors.document — Chunking elements semantically (chunk_by_title)...
+[10:40:07] INFO | app.ingestion.processors.document — Extracted 10 pages, 12008 chars from /tmp/tmp__8bryv5.docx
+[10:40:07] INFO | app.core.storage — S3Storage — uploaded 41334 bytes → s3://evidence-orchestrator/processed/document/e739f801-d49b-4b71-b02e-83b4088f40c6.json
+[10:40:07] INFO | app.ingestion.tasks — ✔ Completed processing for evidence_id=e739f801-d49b-4b71-b02e-83b4088f40c6
+[10:40:07] INFO | celery.app.trace — Task ingestion.process_file[b170b2df-75c4-48d5-bf6f-f1bf7939f545] succeeded in 1.3225023889999648s: {'status': 'COMPLETED', 'evidence_id': 'e739f801-d49b-4b71-b02e-83b4088f40c6'}

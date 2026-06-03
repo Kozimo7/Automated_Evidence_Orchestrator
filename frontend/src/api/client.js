@@ -1,0 +1,113 @@
+/**
+ * API client for the Evidence Orchestrator backend.
+ * Base URL points to the FastAPI server.
+ */
+
+const API_BASE = 'http://localhost:8000/api/v1/ingest';
+
+/**
+ * Upload one or more files to the ingestion endpoint.
+ * @param {File[]} files
+ * @returns {Promise<{results: Array, summary_message: string}>}
+ */
+export async function uploadFiles(files) {
+  const formData = new FormData();
+  files.forEach((file) => formData.append('files', file));
+
+  const res = await fetch(`${API_BASE}/`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * List all evidence files, with optional filters.
+ * @param {{ status?: string, file_type?: string }} filters
+ * @returns {Promise<Array>}
+ */
+export async function listEvidence(filters = {}) {
+  const params = new URLSearchParams();
+  if (filters.status) params.set('status', filters.status);
+  if (filters.file_type) params.set('file_type', filters.file_type);
+
+  const url = `${API_BASE}/?${params.toString()}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`List failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get a single evidence file's metadata.
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+export async function getEvidence(id) {
+  const res = await fetch(`${API_BASE}/${id}`);
+  if (!res.ok) throw new Error(`Get evidence failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get the processed JSON (Unified Evidence Schema) for a file.
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+export async function getEvidenceJson(id) {
+  const res = await fetch(`${API_BASE}/${id}/json`);
+  if (!res.ok) throw new Error(`Get JSON failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get the URL to download the original file directly.
+ * Useful for <iframe>, <video>, <img> or <audio> tags.
+ * @param {string} id
+ * @returns {string}
+ */
+export function getEvidenceDownloadUrl(id) {
+  return `${API_BASE}/${id}/download`;
+}
+
+/**
+ * Get ingestion statistics (counts by status and type).
+ * @returns {Promise<{total: number, by_status: Object, by_type: Object}>}
+ */
+export async function getStats() {
+  const res = await fetch(`${API_BASE}/stats`);
+  if (!res.ok) throw new Error(`Stats failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Check the API health.
+ * @returns {Promise<Object>}
+ */
+export async function healthCheck() {
+  const res = await fetch('http://localhost:8000/health');
+  if (!res.ok) throw new Error(`Health check failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Delete an evidence file from storage and database.
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
+export async function deleteEvidence(id) {
+  const res = await fetch(`${API_BASE}/${id}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+}
+
+/**
+ * Get real-time worker status (active tasks, logs, etc).
+ * @returns {Promise<{active_tasks: Array, completed_today: number, processed_bytes_today: number, logs: Array}>}
+ */
+export async function getWorkerStatus() {
+  const res = await fetch(`${API_BASE}/worker-status`);
+  if (!res.ok) throw new Error(`Worker status failed: ${res.status}`);
+  return res.json();
+}
