@@ -1,7 +1,8 @@
 # Automated Evidence Orchestrator
 
-This is the **Ingestion & Normalisation Module** of the Automated Evidence Orchestration pipeline. It accepts raw unstructured files (documents, images, audio, video), processes them locally to ensure data sovereignty, and normalizes them into a Unified Evidence Schema (JSON).
+This is the full **Automated Evidence Orchestration** pipeline. It features a high-performance backend ingestion module that accepts raw unstructured files (documents, images, audio, video), processes them locally to ensure data sovereignty, and normalizes them into a Unified Evidence Schema (JSON). 
 
+It also includes a sleek, React-based frontend dashboard for uploading evidence, viewing the **Evidence Vault**, monitoring real-time metrics in the **Processing Queue**, and managing your files.
 ## System Requirements
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
 - (Optional) Postman for API testing.
@@ -80,7 +81,7 @@ aws s3 ls
 6. Click **Create bucket**.
 
 ### 4. Spin Up Docker
-Build and start the application infrastructure (FastAPI, Celery Worker, PostgreSQL, Redis) in the background:
+Build and start the application infrastructure (React Frontend, FastAPI, Celery Worker, PostgreSQL, Redis) in the background:
 ```bash
 docker-compose up --build -d
 ```
@@ -91,6 +92,15 @@ Because this is a completely local setup, you need to create the database tables
 ```bash
 docker exec evidence_api alembic upgrade head
 ```
+
+### 6. Access the Dashboard
+Once the containers are running and the database is initialized, open your browser and navigate to:
+**[http://localhost:5173](http://localhost:5173)**
+
+From the dashboard, you can:
+- **Command Center:** View quick statistics on your uploaded files.
+- **Evidence Vault:** Browse, search, filter, and delete ingested evidence.
+- **Processing Queue:** Monitor real-time worker logs, active Celery tasks, and throughput metrics as your files are parsed.
 
 ---
 
@@ -111,9 +121,17 @@ processed/{file_type}/{evidence_id}.json
 
 ---
 
-## How to Test the API
+## Testing via the Dashboard
 
-You can test the system using Postman or `curl`.
+The easiest way to test the system is through the **Frontend Dashboard**:
+1. Open **[http://localhost:5173](http://localhost:5173)**.
+2. Drag and drop files directly onto the Command Center widget.
+3. Switch to the **Processing Queue** tab to watch the live python worker logs and progress bars.
+4. Switch to the **Evidence Vault** to view the parsed text, transcribed audio/video, and extracted document metadata.
+
+## Testing via API (Optional)
+
+You can also test the backend API directly using Postman or `curl`:
 
 1. **Endpoint**: `POST http://localhost:8000/api/v1/ingest/`
 2. **Body Format**: `multipart/form-data`
@@ -124,7 +142,7 @@ You can test the system using Postman or `curl`.
 The API will instantly return a `202 Accepted` response with a `PENDING` status. 
 Behind the scenes, the Celery background worker will begin processing the files. 
 
-You can watch the live processing logs by running:
+You can watch the live processing logs via the Processing tab in the Dashboard, or via the terminal:
 ```bash
 docker-compose logs -f worker
 ```
