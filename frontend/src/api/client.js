@@ -111,3 +111,65 @@ export async function getWorkerStatus() {
   if (!res.ok) throw new Error(`Worker status failed: ${res.status}`);
   return res.json();
 }
+
+// ── Orchestration API ────────────────────────────────────────────────────────
+
+const ORCHESTRATION_BASE = 'http://localhost:8000/orchestration';
+
+/**
+ * Query evidence chains and compute trust score for an entity.
+ * @param {string} entityName
+ * @param {string|null} [investigationDate=null] ISO 8601 Date
+ * @param {number} [minTrust=0.10]
+ * @param {number} [maxResults=20]
+ * @returns {Promise<{entity: string, claim_confidence: number, evidence: Array}>}
+ */
+export async function queryEvidence(entityName, investigationDate = null, minTrust = 0.10, maxResults = 20) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entity_name: entityName,
+      investigation_date: investigationDate,
+      min_trust_threshold: minTrust,
+      max_results: maxResults,
+    }),
+  });
+  if (!res.ok) throw new Error(`Query evidence failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Retrieve the relationship subgraph around an entity.
+ * @param {string} entityName
+ * @param {string|null} [investigationDate=null] ISO 8601 Date
+ * @param {number} [depth=2]
+ * @returns {Promise<{entity: string, nodes: Array, edges: Array}>}
+ */
+export async function queryGraph(entityName, investigationDate = null, depth = 2) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/graph`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entity_name: entityName,
+      investigation_date: investigationDate,
+      depth,
+    }),
+  });
+  if (!res.ok) throw new Error(`Query graph failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Manually trigger graph ingestion for a document.
+ * @param {string} evidenceId
+ * @returns {Promise<Object>}
+ */
+export async function triggerGraphIngest(evidenceId) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/ingest/${evidenceId}`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Trigger graph ingest failed: ${res.status}`);
+  return res.json();
+}
+

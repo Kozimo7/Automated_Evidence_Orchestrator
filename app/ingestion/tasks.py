@@ -1,14 +1,3 @@
-"""
-Celery tasks for the Ingestion module.
-
-Routes files to the appropriate processor (document or audio/video),
-builds the Unified Evidence Schema, and persists the output.
-
-Supports both local and S3 storage backends — the worker downloads the
-original file to a temporary local path (processors need filesystem access),
-processes it, then uploads the result back to the configured backend.
-"""
-
 import json
 import logging
 import os
@@ -38,6 +27,7 @@ def process_file(self, evidence_id: str) -> dict:
     4. Build the Unified Evidence Schema
     5. Upload the processed JSON to storage and update DB
     6. Clean up the temporary file
+    7. Chain → orchestration.ingest_to_graph
     """
     logger.info("▶ Starting processing for evidence_id=%s", evidence_id)
 
@@ -115,4 +105,11 @@ def process_file(self, evidence_id: str) -> dict:
                 logger.debug("Cleaned up temp file: %s", tmp_path)
 
     logger.info("✔ Completed processing for evidence_id=%s", evidence_id)
+
+    # ── Chain: populate the Knowledge Graph ──────────────────────
+    # Import here to avoid circular imports at module load time
+    from app.orchestration.tasks import ingest_to_graph  # noqa: PLC0415
+    ingest_to_graph.delay(evidence_id)
+    logger.info("↳ Enqueued graph ingestion for evidence_id=%s", evidence_id)
+
     return {"status": "COMPLETED", "evidence_id": evidence_id}

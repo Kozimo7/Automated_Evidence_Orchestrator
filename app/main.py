@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.database import async_engine
+from app.orchestration.graph_db import bootstrap_schema, close_driver
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,8 +35,14 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     """Startup / shutdown hooks."""
     logger.info("Evidence Orchestrator v%s starting up.", settings.APP_VERSION)
+    # Bootstrap Neo4j constraints and indexes
+    try:
+        bootstrap_schema()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Neo4j bootstrap skipped (service may not be ready): %s", exc)
     yield
     await async_engine.dispose()
+    close_driver()
     logger.info("Evidence Orchestrator shut down.")
 
 
@@ -63,14 +70,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ── Mount module routers ─────────────────────────────────────────
+# ── Mount module routers ───────────────────────────────────────────
 # Lazy import to avoid circular deps and heavy AI-lib loading in the API process
-from app.ingestion.router import router as ingestion_router  # noqa: E402
+from app.ingestion.router import router as ingestion_router          # noqa: E402
+from app.orchestration.router import router as orchestration_router  # noqa: E402
 
 app.include_router(ingestion_router)
+app.include_router(orchestration_router)
 # Future:
-# app.include_router(extraction_router)
-# app.include_router(orchestration_router)
 # app.include_router(verification_router)
 
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { getEvidence, getEvidenceJson, getEvidenceDownloadUrl, deleteEvidence } from '../api/client';
+import { getEvidence, getEvidenceJson, getEvidenceDownloadUrl, deleteEvidence, triggerGraphIngest } from '../api/client';
 import './EvidenceDetail.css';
 
 export default function EvidenceDetail() {
@@ -92,6 +92,16 @@ export default function EvidenceDetail() {
     }
   }
 
+  async function handleReingestGraph() {
+    try {
+      await triggerGraphIngest(id);
+      alert('Graph ingestion task enqueued successfully! Celery is building the knowledge graph connections.');
+    } catch (err) {
+      console.error(err);
+      alert('Failed to trigger graph ingestion.');
+    }
+  }
+
   const renderMediaFrame = () => {
     const type = evidence.file_type;
     const mime = evidence.source_mime_type;
@@ -179,7 +189,20 @@ export default function EvidenceDetail() {
               </div>
             </div>
           </div>
-          <div>
+          <div className="flex gap-12">
+            {evidence.status === 'COMPLETED' && (
+              <button
+                className="btn btn-sm"
+                onClick={handleReingestGraph}
+                style={{
+                  background: 'var(--accent-cyan-dim)',
+                  color: 'var(--accent-cyan)',
+                  border: '1px solid var(--border-default)',
+                }}
+              >
+                Re-ingest Graph
+              </button>
+            )}
             <button 
               className="btn btn-sm" 
               onClick={handleDelete}

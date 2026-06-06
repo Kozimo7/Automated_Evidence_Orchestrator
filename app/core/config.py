@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     AWS_REGION: str = "eu-north-1"
     S3_BUCKET_NAME: str = "evidence-orchestrator"
 
+    # ── Neo4j (Knowledge Graph) ───────────────────────────────────
+    NEO4J_URI: str = "bolt://localhost:7687"
+    NEO4J_USER: str = "neo4j"
+    NEO4J_PASSWORD: str = "evidence_pass"
+    NEO4J_DATABASE: str = "neo4j"
+
+    # ── Ollama (Local LLM) ────────────────────────────────────────
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "mistral"
+
     @property
     def database_url_sync(self) -> str:
         """Derive a synchronous DB URL for Celery workers."""

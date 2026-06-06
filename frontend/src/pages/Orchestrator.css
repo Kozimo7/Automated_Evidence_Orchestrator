@@ -1,0 +1,281 @@
+/* ── Orchestrator Graph Page CSS ─────────────────────────────────────────── */
+
+.orchestrator-layout {
+  display: flex;
+  gap: 24px;
+  height: calc(100vh - 120px);
+  min-height: 500px;
+}
+
+.graph-view-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+
+.graph-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.search-box {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+  max-width: 450px;
+}
+
+.date-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 250px;
+}
+
+.graph-viewport {
+  flex: 1;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-deep);
+  border-radius: var(--radius-md);
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.graph-viewport:active {
+  cursor: grabbing;
+}
+
+.graph-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ── SVG Node & Edge Styling ────────────────────────────────────────────── */
+
+.node-group {
+  cursor: pointer;
+  user-select: none;
+}
+
+.node-entity-circle {
+  fill: var(--bg-surface);
+  stroke: var(--accent-cyan);
+  stroke-width: 2.5;
+  transition: r var(--transition-fast), stroke-width var(--transition-fast), filter var(--transition-fast);
+}
+
+.node-entity-circle:hover {
+  stroke-width: 3.5;
+  filter: drop-shadow(0 0 8px var(--accent-cyan-dim));
+}
+
+.node-document-rect {
+  fill: #1a1a24;
+  stroke: var(--status-completed);
+  stroke-width: 2;
+  transition: transform var(--transition-fast), stroke-width var(--transition-fast);
+}
+
+.node-document-rect:hover {
+  stroke-width: 3;
+}
+
+.node-label {
+  fill: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--bg-deep);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.node-sublabel {
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--bg-deep);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.edge-path {
+  fill: none;
+  stroke: var(--border-default);
+  stroke-width: 1.5;
+  transition: stroke var(--transition-fast), stroke-width var(--transition-fast);
+}
+
+.edge-path.highlighted {
+  stroke: var(--accent-cyan);
+  stroke-width: 2.5;
+}
+
+.edge-text {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  fill: var(--text-secondary);
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--bg-deep);
+  stroke-width: 3px;
+}
+
+/* ── Graph Details Panel ─────────────────────────────────────────────────── */
+
+.graph-details-panel {
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 24px;
+  overflow-y: auto;
+}
+
+.details-header {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+}
+
+.details-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.details-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.details-subtitle {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.confidence-gauge {
+  background: var(--bg-deep);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.gauge-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.gauge-bar-bg {
+  height: 8px;
+  background: var(--bg-hover);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.gauge-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent-gradient);
+  transition: width 0.5s ease-out;
+}
+
+.evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.evidence-item {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  transition: border-color var(--transition-fast);
+}
+
+.evidence-item:hover {
+  border-color: var(--border-default);
+}
+
+.evidence-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.evidence-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.evidence-trust {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.evidence-relations {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.relation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+.relation-pred {
+  font-family: var(--font-mono);
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.relation-dates {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  display: block;
+  margin-top: 2px;
+}
+
+.source-link-btn {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
+}

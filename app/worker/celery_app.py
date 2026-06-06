@@ -37,6 +37,7 @@ celery_app.conf.update(
     # Add future modules here: "app.extraction.tasks", etc.
     imports=[
         "app.ingestion.tasks",
+        "app.orchestration.tasks",
     ],
 )
 
