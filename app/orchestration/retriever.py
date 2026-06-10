@@ -11,8 +11,8 @@ Two retrieval modes:
      Embed the query → vector-search :Chunk nodes → traverse to parent
      :Document, linked :Entity, and :Claim nodes → score and rank.
   2. **Entity graph** (``retrieve_entity_graph``):
-     Exact entity name match → multi-hop relationship traversal → return
-     subgraph for visual rendering.
+     Case-insensitive fuzzy name match (CONTAINS) → multi-hop relationship
+     traversal → return subgraph for visual rendering.
 
 Uses the trust scorer to re-compute per-evidence T(e) at query time (since
 investigation_date may vary per query), then aggregates claim-level confidence.
@@ -98,14 +98,15 @@ def retrieve_evidence(
                 "Vector search failed (falling back to exact match): %s", exc
             )
 
-        # ── 2. Fallback: exact entity name match ─────────────────────────────
+        # ── 2. Fallback: fuzzy entity name match (case-insensitive CONTAINS) ──
         if not doc_records:
-            logger.info("Falling back to exact entity match for %r", entity_name)
+            logger.info("Falling back to fuzzy entity match for %r", entity_name)
             fallback_result = session.run(
                 """
-                MATCH (e:Entity {name: $name})<-[:MENTIONS]-(d:Document)
-                WHERE d.publication_date IS NULL
-                   OR d.publication_date <= $anchor
+                MATCH (e:Entity)<-[:MENTIONS]-(d:Document)
+                WHERE toLower(e.name) CONTAINS $name_lower
+                  AND (d.publication_date IS NULL
+                       OR d.publication_date <= $anchor)
                 RETURN
                     d.id                  AS doc_id,
                     d.title               AS title,
@@ -115,7 +116,7 @@ def retrieve_evidence(
                     d.trust_score         AS stored_trust_score
                 LIMIT $limit
                 """,
-                name=entity_name,
+                name_lower=entity_name.strip().lower(),
                 anchor=anchor.isoformat(),
                 limit=max_results,
             )
@@ -204,15 +205,16 @@ def retrieve_entity_graph(
     with get_session() as session:
         result = session.run(
             f"""
-            MATCH path = (e:Entity {{name: $name}})-[r:RELATED_TO*1..{depth}]->(b:Entity)
-            WHERE (r[0].valid_from IS NULL OR r[0].valid_from <= $anchor)
+            MATCH path = (e:Entity)-[r:RELATED_TO*1..{depth}]->(b:Entity)
+            WHERE toLower(e.name) CONTAINS $name_lower
+              AND (r[0].valid_from IS NULL OR r[0].valid_from <= $anchor)
               AND (r[0].valid_to   IS NULL OR r[0].valid_to   >= $anchor)
             RETURN
                 nodes(path)         AS nodes,
                 relationships(path) AS rels
             LIMIT 100
             """,
-            name=entity_name,
+            name_lower=entity_name.strip().lower(),
             anchor=anchor.isoformat(),
         )
 
@@ -347,8 +349,9 @@ def _get_entity_relations(
     """Get all bi-temporally valid relationships asserted by a specific document."""
     result = session.run(
         """
-        MATCH (a:Entity {name: $name})-[r:RELATED_TO {source_doc_id: $doc_id}]->(b:Entity)
-        WHERE (r.valid_from IS NULL OR r.valid_from <= $anchor)
+        MATCH (a:Entity)-[r:RELATED_TO {source_doc_id: $doc_id}]->(b:Entity)
+        WHERE toLower(a.name) CONTAINS $name_lower
+          AND (r.valid_from IS NULL OR r.valid_from <= $anchor)
           AND (r.valid_to   IS NULL OR r.valid_to   >= $anchor)
         RETURN
             a.name           AS subject,
@@ -358,7 +361,7 @@ def _get_entity_relations(
             r.valid_from     AS valid_from,
             r.valid_to       AS valid_to
         """,
-        name=entity_name,
+        name_lower=entity_name.strip().lower(),
         doc_id=doc_id,
         anchor=anchor.isoformat(),
     )

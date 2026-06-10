@@ -83,8 +83,8 @@ export default function Orchestrator() {
 
   // ── 2. Run graph search query ──────────────────────────────────────────
   const handleSearch = useCallback(async (nameToSearch) => {
-    const target = nameToSearch || searchQuery;
-    if (!target.trim()) return;
+    const target = (nameToSearch || searchQuery).trim();
+    if (!target) return;
 
     setLoading(true);
     setError('');
@@ -105,30 +105,32 @@ export default function Orchestrator() {
       const docEdges = [];
 
       const targetLower = target.toLowerCase();
-      const exactDoc = evResult.evidence.find(doc => doc.title.toLowerCase() === targetLower);
+      const matchedDoc = evResult.evidence.find(doc =>
+        doc.title && doc.title.toLowerCase().includes(targetLower)
+      );
 
-      if (exactDoc) {
+      if (matchedDoc) {
         // Document Search Mode: Keep only this Document and its children
         docNodes.push({
-          id: exactDoc.doc_id,
-          name: exactDoc.title || 'Untitled Document',
+          id: matchedDoc.doc_id,
+          name: matchedDoc.title || 'Untitled Document',
           type: 'Document',
-          trust_score: exactDoc.trust_score,
-          source_type: exactDoc.source_type,
-          file_hash: exactDoc.file_hash,
+          trust_score: matchedDoc.trust_score,
+          source_type: matchedDoc.source_type,
+          file_hash: matchedDoc.file_hash,
         });
 
         // Add Entities extracted from THIS document
-        exactDoc.relations.forEach((rel) => {
+        matchedDoc.relations.forEach((rel) => {
           docNodes.push({ id: rel.subject, name: rel.subject, type: 'Entity' });
           docNodes.push({ id: rel.object, name: rel.object, type: 'Entity' });
           
-          docEdges.push({ source: exactDoc.doc_id, target: rel.subject, relation_type: 'EXTRACTED_SUBJ', isEvidenceLink: true });
-          docEdges.push({ source: exactDoc.doc_id, target: rel.object, relation_type: 'EXTRACTED_OBJ', isEvidenceLink: true });
+          docEdges.push({ source: matchedDoc.doc_id, target: rel.subject, relation_type: 'EXTRACTED_SUBJ', isEvidenceLink: true });
+          docEdges.push({ source: matchedDoc.doc_id, target: rel.object, relation_type: 'EXTRACTED_OBJ', isEvidenceLink: true });
         });
 
         // Add Claims from THIS document
-        exactDoc.claims?.forEach((claim) => {
+        matchedDoc.claims?.forEach((claim) => {
           docNodes.push({
             id: claim.claim_id,
             name: claim.claim_text.length > 40 ? claim.claim_text.substring(0, 40) + '...' : claim.claim_text,
@@ -138,7 +140,7 @@ export default function Orchestrator() {
             relationship: claim.relationship
           });
           docEdges.push({
-            source: exactDoc.doc_id,
+            source: matchedDoc.doc_id,
             target: claim.claim_id,
             relation_type: claim.relationship || 'CLAIMS',
             isEvidenceLink: true,
@@ -146,8 +148,8 @@ export default function Orchestrator() {
         });
 
         // Add Chunks from THIS document
-        exactDoc.chunks?.forEach((chunk, idx) => {
-          const chunkId = chunk.chunk_id || `${exactDoc.doc_id}-chunk-${idx}`;
+        matchedDoc.chunks?.forEach((chunk, idx) => {
+          const chunkId = chunk.chunk_id || `${matchedDoc.doc_id}-chunk-${idx}`;
           docNodes.push({
             id: chunkId,
             name: `Chunk ${idx + 1}`,
@@ -155,7 +157,7 @@ export default function Orchestrator() {
             type: 'Chunk'
           });
           docEdges.push({
-            source: exactDoc.doc_id,
+            source: matchedDoc.doc_id,
             target: chunkId,
             relation_type: 'HAS_CHUNK',
             isEvidenceLink: true,
@@ -182,7 +184,7 @@ export default function Orchestrator() {
           // Edges connecting Document to the searched Entity
           docEdges.push({
             source: doc.doc_id,
-            target: graphResult.nodes.find((n) => n.name.toLowerCase() === targetLower)?.id || target,
+            target: graphResult.nodes.find((n) => n.name.toLowerCase().includes(targetLower))?.id || target,
             relation_type: 'MENTIONS',
             isEvidenceLink: true,
           });
@@ -632,7 +634,7 @@ export default function Orchestrator() {
 
                 {/* 2. Draw Nodes */}
                 {nodes.map((node) => {
-                  const isCentral = node.name.toLowerCase() === searchQuery.toLowerCase();
+                  const isCentral = searchQuery.trim() && node.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
                   const isDoc = node.type === 'Document';
                   const isClaim = node.type === 'Claim';
                   const isChunk = node.type === 'Chunk';
