@@ -233,28 +233,26 @@ export default function EvidenceDetail() {
           </div>
           <div className="analysis-content">
             
-            {/* Semantic Chunks Mock */}
+            {/* Semantic Chunks */}
             <div className="analysis-section">
               <h4 className="section-label">SEMANTIC CHUNKS</h4>
               {evidence.status === 'COMPLETED' ? (
-                <div className="mock-chunks">
-                  <div className="mock-chunk">
-                    <div className="mock-chunk-bg" style={{ width: '98.3%', background: 'rgba(56, 189, 248, 0.15)', borderRight: '2px solid var(--accent-cyan)' }}></div>
-                    <span className="mock-chunk-text">1. Identification of Parties (98.3%)</span>
+                jsonData?.chunks && jsonData.chunks.length > 0 ? (
+                  <div className="mock-chunks" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {jsonData.chunks.map((chunk, idx) => (
+                      <div key={chunk.chunk_id || idx} className="mock-chunk" style={{ padding: '8px 12px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px' }}>
+                        <div style={{ marginBottom: '4px', fontSize: '0.8rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                          Chunk {idx + 1}
+                        </div>
+                        <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                          {chunk.text ? (chunk.text.length > 100 ? chunk.text.substring(0, 100) + '...' : chunk.text) : 'Empty chunk'}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="mock-chunk">
-                    <div className="mock-chunk-bg" style={{ width: '85.1%', background: 'rgba(52, 211, 153, 0.15)', borderRight: '2px solid var(--status-completed)' }}></div>
-                    <span className="mock-chunk-text">2. Loan Terms (85.1%)</span>
-                  </div>
-                  <div className="mock-chunk">
-                    <div className="mock-chunk-bg" style={{ width: '87.8%', background: 'rgba(52, 211, 153, 0.15)', borderRight: '2px solid var(--status-completed)' }}></div>
-                    <span className="mock-chunk-text">3. Interest Calculation (87.8%)</span>
-                  </div>
-                  <div className="mock-chunk">
-                    <div className="mock-chunk-bg" style={{ width: '99.2%', background: 'rgba(56, 189, 248, 0.15)', borderRight: '2px solid var(--accent-cyan)' }}></div>
-                    <span className="mock-chunk-text">4. Signatures (99.2%)</span>
-                  </div>
-                </div>
+                ) : (
+                  <p className="text-muted text-sm italic">No semantic chunks extracted.</p>
+                )
               ) : (
                 <p className="text-muted text-sm italic">Processing semantic chunks...</p>
               )}

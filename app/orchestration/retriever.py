@@ -2,8 +2,17 @@
 Evidence Retriever
 ==================
 
-Executes multi-hop Cypher queries against Neo4j to retrieve evidence chains
-for a given entity or claim, optionally scoped to a historical investigation window.
+Implements **hybrid search** (vector similarity + graph traversal) against Neo4j
+to retrieve evidence chains for a given query or entity, optionally scoped to a
+historical investigation window.
+
+Two retrieval modes:
+  1. **Hybrid search** (``retrieve_evidence``):
+     Embed the query → vector-search :Chunk nodes → traverse to parent
+     :Document, linked :Entity, and :Claim nodes → score and rank.
+  2. **Entity graph** (``retrieve_entity_graph``):
+     Exact entity name match → multi-hop relationship traversal → return
+     subgraph for visual rendering.
 
 Uses the trust scorer to re-compute per-evidence T(e) at query time (since
 investigation_date may vary per query), then aggregates claim-level confidence.
@@ -13,6 +22,7 @@ import logging
 from datetime import date
 from typing import Any
 
+from app.orchestration.embeddings import get_embedding
 from app.orchestration.graph_db import get_session
 from app.orchestration.trust_scorer import compute_claim_confidence, compute_trust_score
 
@@ -25,16 +35,21 @@ def retrieve_evidence(
     min_trust_threshold: float = 0.10,
     max_results: int = 20,
 ) -> dict[str, Any]:
-    """Retrieve all evidence chains linked to an entity from Neo4j.
+    """Retrieve evidence using hybrid search (vector similarity + graph traversal).
 
-    Performs a multi-hop traversal:
-        Entity ← [:MENTIONS] ─ Document ─ [:SUPPORTS/:CONTRADICTS] → Claim
+    Pipeline:
+      1. Embed the query text via the local Ollama model.
+      2. Perform a vector similarity search against :Chunk node embeddings
+         to find the most semantically relevant text chunks.
+      3. Traverse from matched chunks to parent :Document nodes.
+      4. Fall back to exact entity name matching if vector search yields
+         no results (ensures backward compatibility).
+      5. For each document, gather linked entities, claims, and relationships.
+      6. Compute query-time trust scores and aggregate claim confidence.
 
     Args:
-        entity_name: Name of the entity to query (e.g. "John Doe").
-        investigation_date: The point in time for the investigation.
-            Documents published after this date are excluded.
-            Defaults to today.
+        entity_name: Name of the entity or natural-language query.
+        investigation_date: Point-in-time anchor for the investigation.
         min_trust_threshold: Exclude evidence with T(e) below this value.
         max_results: Maximum number of evidence records to return.
 
@@ -44,28 +59,69 @@ def retrieve_evidence(
     anchor = investigation_date or date.today()
 
     with get_session() as session:
-        # ── 1. Retrieve document-level evidence linked to the entity ──────────
-        doc_result = session.run(
-            """
-            MATCH (e:Entity {name: $name})<-[:MENTIONS]-(d:Document)
-            WHERE d.publication_date IS NULL
-               OR d.publication_date <= $anchor
-            RETURN
-                d.id                  AS doc_id,
-                d.title               AS title,
-                d.source_type         AS source_type,
-                d.publication_date    AS publication_date,
-                d.original_file_hash  AS file_hash,
-                d.trust_score         AS stored_trust_score
-            LIMIT $limit
-            """,
-            name=entity_name,
-            anchor=anchor.isoformat(),
-            limit=max_results,
-        )
-        doc_records = [dict(r) for r in doc_result]
+        # ── 1. Hybrid search: vector similarity on :Chunk embeddings ──────────
+        doc_records = []
+        try:
+            query_embedding = get_embedding(entity_name)
+            vector_result = session.run(
+                """
+                CALL db.index.vector.queryNodes(
+                    'chunk_embeddings', $top_k, $embedding
+                )
+                YIELD node AS chunk, score AS similarity
+                MATCH (d:Document)-[:HAS_CHUNK]->(chunk)
+                WHERE d.publication_date IS NULL
+                   OR d.publication_date <= $anchor
+                RETURN DISTINCT
+                    d.id                  AS doc_id,
+                    d.title               AS title,
+                    d.source_type         AS source_type,
+                    d.publication_date    AS publication_date,
+                    d.original_file_hash  AS file_hash,
+                    d.trust_score         AS stored_trust_score,
+                    max(similarity)       AS vector_similarity
+                ORDER BY vector_similarity DESC
+                LIMIT $limit
+                """,
+                embedding=query_embedding,
+                top_k=max_results * 2,   # over-fetch to allow filtering
+                anchor=anchor.isoformat(),
+                limit=max_results,
+            )
+            doc_records = [dict(r) for r in vector_result]
+            logger.info(
+                "Vector search returned %d documents for query=%r",
+                len(doc_records), entity_name,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Vector search failed (falling back to exact match): %s", exc
+            )
 
-        # ── 2. For each document, get relationships involving this entity ──────
+        # ── 2. Fallback: exact entity name match ─────────────────────────────
+        if not doc_records:
+            logger.info("Falling back to exact entity match for %r", entity_name)
+            fallback_result = session.run(
+                """
+                MATCH (e:Entity {name: $name})<-[:MENTIONS]-(d:Document)
+                WHERE d.publication_date IS NULL
+                   OR d.publication_date <= $anchor
+                RETURN
+                    d.id                  AS doc_id,
+                    d.title               AS title,
+                    d.source_type         AS source_type,
+                    d.publication_date    AS publication_date,
+                    d.original_file_hash  AS file_hash,
+                    d.trust_score         AS stored_trust_score
+                LIMIT $limit
+                """,
+                name=entity_name,
+                anchor=anchor.isoformat(),
+                limit=max_results,
+            )
+            doc_records = [dict(r) for r in fallback_result]
+
+        # ── 3. Score and enrich each document ────────────────────────────────
         evidence_list = []
         for rec in doc_records:
             doc_id = rec["doc_id"]
@@ -92,6 +148,12 @@ def retrieve_evidence(
             # Get relationships this document asserts for the entity
             relations = _get_entity_relations(session, entity_name, doc_id, anchor)
 
+            # Get claims linked to this document
+            claims = _get_document_claims(session, doc_id)
+
+            # Get up to 5 chunks linked to this document
+            chunks = _get_document_chunks(session, doc_id)
+
             evidence_list.append({
                 "doc_id": doc_id,
                 "title": rec.get("title"),
@@ -102,9 +164,11 @@ def retrieve_evidence(
                 "corroboration_count": corroboration,
                 "has_conflict": has_conflict,
                 "relations": relations,
+                "claims": claims,
+                "chunks": chunks,
             })
 
-        # ── 3. Compute claim-level confidence across all evidence ──────────────
+        # ── 4. Compute claim-level confidence across all evidence ─────────────
         trust_scores = [e["trust_score"] for e in evidence_list]
         claim_confidence = compute_claim_confidence(trust_scores)
 
@@ -160,15 +224,17 @@ def retrieve_entity_graph(
                 nid = node.element_id
                 if nid not in node_map:
                     node_map[nid] = {
-                        "id": nid,
-                        "name": node.get("name", ""),
-                        "type": node.get("type", "Unknown"),
+                        "id": node.get("id") or nid,
+                        "name": node.get("name") or node.get("title") or node.get("text") or "Unknown",
+                        "type": list(node.labels)[0] if node.labels else "Unknown",
+                        "trust_score": node.get("trust_score"),
+                        "file_hash": node.get("file_hash"),
                     }
             for rel in record["rels"]:
                 edges.append({
-                    "source": rel.start_node.element_id,
-                    "target": rel.end_node.element_id,
-                    "relation_type": rel.get("relation_type", ""),
+                    "source": rel.start_node.get("id") or rel.start_node.element_id,
+                    "target": rel.end_node.get("id") or rel.end_node.element_id,
+                    "relation_type": rel.type if hasattr(rel, 'type') else rel.get("relation_type", ""),
                     "valid_from": rel.get("valid_from"),
                     "valid_to": rel.get("valid_to"),
                     "weight": rel.get("weight", 1.0),
@@ -177,6 +243,65 @@ def retrieve_entity_graph(
     return {
         "entity": entity_name,
         "investigation_date": anchor.isoformat(),
+        "nodes": list(node_map.values()),
+        "edges": edges,
+    }
+
+
+def retrieve_nodes_by_type(node_type: str, limit: int = 50) -> dict[str, Any]:
+    """Return nodes of a specific type and their immediate connections."""
+    valid_types = {"Entity", "Document", "Claim", "Chunk"}
+    if node_type not in valid_types:
+        raise ValueError(f"Invalid node type: {node_type}")
+        
+    with get_session() as session:
+        # Match nodes of the requested type, and optionally their immediate neighbors
+        result = session.run(
+            f"""
+            MATCH (n:{node_type})
+            WITH n LIMIT $limit
+            OPTIONAL MATCH (n)-[r]-(m)
+            RETURN n, r, m
+            """,
+            limit=limit,
+        )
+
+        node_map: dict[str, dict] = {}
+        edges: list[dict] = []
+
+        for record in result:
+            n = record.get("n")
+            if n and n.element_id not in node_map:
+                node_map[n.element_id] = {
+                    "id": n.get("id") or n.element_id,  # Preserve UUID for Documents
+                    "name": n.get("name") or n.get("title") or n.get("text") or "Unknown",
+                    "type": list(n.labels)[0] if n.labels else node_type,
+                    "trust_score": n.get("trust_score"),
+                    "source_type": n.get("source_type"),
+                    "status": n.get("status"),
+                    "file_hash": n.get("file_hash"),
+                }
+
+            r = record.get("r")
+            m = record.get("m")
+            if r and m:
+                if m.element_id not in node_map:
+                    node_map[m.element_id] = {
+                        "id": m.get("id") or m.element_id,
+                        "name": m.get("name") or m.get("title") or m.get("text") or "Unknown",
+                        "type": list(m.labels)[0] if m.labels else "Unknown",
+                        "trust_score": m.get("trust_score"),
+                        "source_type": m.get("source_type"),
+                        "status": m.get("status"),
+                        "file_hash": m.get("file_hash"),
+                    }
+                edges.append({
+                    "source": r.start_node.get("id") or r.start_node.element_id,
+                    "target": r.end_node.get("id") or r.end_node.element_id,
+                    "relation_type": r.type,
+                })
+
+    return {
         "nodes": list(node_map.values()),
         "edges": edges,
     }
@@ -236,5 +361,37 @@ def _get_entity_relations(
         name=entity_name,
         doc_id=doc_id,
         anchor=anchor.isoformat(),
+    )
+    return [dict(r) for r in result]
+
+
+def _get_document_claims(session, doc_id: str) -> list[dict]:
+    """Get all claims linked to a document via SUPPORTS or CONTRADICTS edges."""
+    result = session.run(
+        """
+        MATCH (d:Document {id: $doc_id})-[r:SUPPORTS|CONTRADICTS]->(c:Claim)
+        RETURN
+            c.id     AS claim_id,
+            c.text   AS claim_text,
+            c.status AS status,
+            type(r)  AS relationship
+        """,
+        doc_id=doc_id,
+    )
+    return [dict(r) for r in result]
+
+
+def _get_document_chunks(session, doc_id: str, limit: int = 5) -> list[dict]:
+    """Get up to `limit` chunks for a document."""
+    result = session.run(
+        """
+        MATCH (d:Document {id: $doc_id})-[:HAS_CHUNK]->(c:Chunk)
+        RETURN
+            c.id   AS chunk_id,
+            c.text AS text
+        LIMIT $limit
+        """,
+        doc_id=doc_id,
+        limit=limit,
     )
     return [dict(r) for r in result]

@@ -3,7 +3,7 @@
 .orchestrator-layout {
   display: flex;
   gap: 24px;
-  height: calc(100vh - 120px);
+  height: calc(100vh - 360px);
   min-height: 500px;
 }
 

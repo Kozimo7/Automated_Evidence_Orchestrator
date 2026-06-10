@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { queryEvidence, queryGraph, listEvidence } from '../api/client';
+import { queryEvidence, queryGraph, listEvidence, queryNodesByType } from '../api/client';
 import StatusBadge from '../components/StatusBadge';
 import './Orchestrator.css';
 
@@ -14,6 +14,7 @@ export default function Orchestrator() {
   });
   const [depth, setDepth] = useState(2);
   const [suggestedEntities, setSuggestedEntities] = useState([]);
+
 
   // Data State
   const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
@@ -70,9 +71,8 @@ export default function Orchestrator() {
           // Set initial search to the first entity if empty
           setSearchQuery(extracted[0]);
         } else {
-          // Fallback demo suggestions if DB is clean
-          setSuggestedEntities(['John Doe', 'Shell Corp Ltd', 'Jane Smith']);
-          setSearchQuery('John Doe');
+          setSuggestedEntities([]);
+          setSearchQuery('');
         }
       } catch (err) {
         console.error('Failed to load suggestions:', err);
@@ -104,58 +104,157 @@ export default function Orchestrator() {
       const docNodes = [];
       const docEdges = [];
 
-      evResult.evidence.forEach((doc) => {
-        // Document node
+      const targetLower = target.toLowerCase();
+      const exactDoc = evResult.evidence.find(doc => doc.title.toLowerCase() === targetLower);
+
+      if (exactDoc) {
+        // Document Search Mode: Keep only this Document and its children
         docNodes.push({
-          id: doc.doc_id,
-          name: doc.title || 'Untitled Document',
+          id: exactDoc.doc_id,
+          name: exactDoc.title || 'Untitled Document',
           type: 'Document',
-          trust_score: doc.trust_score,
-          source_type: doc.source_type,
-          file_hash: doc.file_hash,
+          trust_score: exactDoc.trust_score,
+          source_type: exactDoc.source_type,
+          file_hash: exactDoc.file_hash,
         });
 
-        // Edges connecting Document to the searched Entity
-        docEdges.push({
-          source: doc.doc_id,
-          target: graphResult.nodes.find((n) => n.name.toLowerCase() === target.toLowerCase())?.id || target,
-          relation_type: 'MENTIONS',
-          isEvidenceLink: true,
+        // Add Entities extracted from THIS document
+        exactDoc.relations.forEach((rel) => {
+          docNodes.push({ id: rel.subject, name: rel.subject, type: 'Entity' });
+          docNodes.push({ id: rel.object, name: rel.object, type: 'Entity' });
+          
+          docEdges.push({ source: exactDoc.doc_id, target: rel.subject, relation_type: 'EXTRACTED_SUBJ', isEvidenceLink: true });
+          docEdges.push({ source: exactDoc.doc_id, target: rel.object, relation_type: 'EXTRACTED_OBJ', isEvidenceLink: true });
         });
 
-        // Edges connecting Document to other entities involved in its relations
-        doc.relations.forEach((rel) => {
-          const matchSubj = graphResult.nodes.find((n) => n.name.toLowerCase() === rel.subject.toLowerCase());
-          const matchObj = graphResult.nodes.find((n) => n.name.toLowerCase() === rel.object.toLowerCase());
+        // Add Claims from THIS document
+        exactDoc.claims?.forEach((claim) => {
+          docNodes.push({
+            id: claim.claim_id,
+            name: claim.claim_text.length > 40 ? claim.claim_text.substring(0, 40) + '...' : claim.claim_text,
+            full_text: claim.claim_text,
+            type: 'Claim',
+            status: claim.status,
+            relationship: claim.relationship
+          });
+          docEdges.push({
+            source: exactDoc.doc_id,
+            target: claim.claim_id,
+            relation_type: claim.relationship || 'CLAIMS',
+            isEvidenceLink: true,
+          });
+        });
 
-          if (matchSubj) {
+        // Add Chunks from THIS document
+        exactDoc.chunks?.forEach((chunk, idx) => {
+          const chunkId = chunk.chunk_id || `${exactDoc.doc_id}-chunk-${idx}`;
+          docNodes.push({
+            id: chunkId,
+            name: `Chunk ${idx + 1}`,
+            full_text: chunk.text,
+            type: 'Chunk'
+          });
+          docEdges.push({
+            source: exactDoc.doc_id,
+            target: chunkId,
+            relation_type: 'HAS_CHUNK',
+            isEvidenceLink: true,
+          });
+        });
+
+        const allNodesMap = new Map();
+        docNodes.forEach((d) => allNodesMap.set(d.id, d));
+        setGraphData({ nodes: Array.from(allNodesMap.values()), edges: docEdges });
+
+      } else {
+        // Entity Search Mode: Show Entity graph and connect back to Document nodes
+        evResult.evidence.forEach((doc) => {
+          // Document node
+          docNodes.push({
+            id: doc.doc_id,
+            name: doc.title || 'Untitled Document',
+            type: 'Document',
+            trust_score: doc.trust_score,
+            source_type: doc.source_type,
+            file_hash: doc.file_hash,
+          });
+
+          // Edges connecting Document to the searched Entity
+          docEdges.push({
+            source: doc.doc_id,
+            target: graphResult.nodes.find((n) => n.name.toLowerCase() === targetLower)?.id || target,
+            relation_type: 'MENTIONS',
+            isEvidenceLink: true,
+          });
+
+          // Edges connecting Document to other entities involved in its relations
+          doc.relations.forEach((rel) => {
+            const matchSubj = graphResult.nodes.find((n) => n.name.toLowerCase() === rel.subject.toLowerCase());
+            const matchObj = graphResult.nodes.find((n) => n.name.toLowerCase() === rel.object.toLowerCase());
+
+            if (matchSubj) {
+              docEdges.push({
+                source: doc.doc_id,
+                target: matchSubj.id,
+                relation_type: 'ASSERTS',
+                isEvidenceLink: true,
+              });
+            }
+            if (matchObj) {
+              docEdges.push({
+                source: doc.doc_id,
+                target: matchObj.id,
+                relation_type: 'ASSERTS',
+                isEvidenceLink: true,
+              });
+            }
+          });
+
+          // Add Claims
+          doc.claims?.forEach((claim) => {
+            docNodes.push({
+              id: claim.claim_id,
+              name: claim.claim_text.length > 40 ? claim.claim_text.substring(0, 40) + '...' : claim.claim_text,
+              full_text: claim.claim_text,
+              type: 'Claim',
+              status: claim.status,
+              relationship: claim.relationship
+            });
             docEdges.push({
               source: doc.doc_id,
-              target: matchSubj.id,
-              relation_type: 'ASSERTS',
+              target: claim.claim_id,
+              relation_type: claim.relationship || 'CLAIMS',
               isEvidenceLink: true,
             });
-          }
-          if (matchObj) {
+          });
+
+          // Add Chunks
+          doc.chunks?.forEach((chunk, idx) => {
+            docNodes.push({
+              id: chunk.chunk_id || `${doc.doc_id}-chunk-${idx}`,
+              name: `Chunk ${idx + 1}`,
+              full_text: chunk.text,
+              type: 'Chunk'
+            });
             docEdges.push({
               source: doc.doc_id,
-              target: matchObj.id,
-              relation_type: 'ASSERTS',
+              target: chunk.chunk_id || `${doc.doc_id}-chunk-${idx}`,
+              relation_type: 'HAS_CHUNK',
               isEvidenceLink: true,
             });
-          }
+          });
         });
-      });
 
-      // Combine raw entity graph nodes with document nodes
-      const allNodesMap = new Map();
-      graphResult.nodes.forEach((n) => allNodesMap.set(n.id, n));
-      docNodes.forEach((d) => allNodesMap.set(d.id, d));
+        // Combine raw entity graph nodes with document nodes
+        const allNodesMap = new Map();
+        graphResult.nodes.forEach((n) => allNodesMap.set(n.id, n));
+        docNodes.forEach((d) => allNodesMap.set(d.id, d));
 
-      const mergedNodes = Array.from(allNodesMap.values());
-      const mergedEdges = [...graphResult.edges, ...docEdges];
+        const mergedNodes = Array.from(allNodesMap.values());
+        const mergedEdges = [...graphResult.edges, ...docEdges];
 
-      setGraphData({ nodes: mergedNodes, edges: mergedEdges });
+        setGraphData({ nodes: mergedNodes, edges: mergedEdges });
+      }
     } catch (err) {
       console.error(err);
       setError('Graph search failed. Ensure Ollama is running and documents are ingested.');
@@ -163,6 +262,23 @@ export default function Orchestrator() {
       setLoading(false);
     }
   }, [searchQuery, investigationDate, depth]);
+
+  const handleTypeQuery = useCallback(async (nodeType) => {
+    setLoading(true);
+    setError('');
+    setSelectedNode(null);
+    setGraphData({ nodes: [], edges: [] }); // Clear the box first
+
+    try {
+      const result = await queryNodesByType(nodeType);
+      setGraphData(result);
+    } catch (err) {
+      console.error(err);
+      setError(`Failed to fetch ${nodeType} nodes.`);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   // Run search on initial load when searchQuery or date changes
   useEffect(() => {
@@ -173,7 +289,11 @@ export default function Orchestrator() {
 
   // ── 3. Force-Directed Physics Simulation ───────────────────────────────
   useEffect(() => {
-    if (graphData.nodes.length === 0) return;
+    if (graphData.nodes.length === 0) {
+      setNodes([]);
+      setLinks([]);
+      return;
+    }
 
     const width = 750;
     const height = 480;
@@ -185,6 +305,7 @@ export default function Orchestrator() {
         ...node,
         x: existing ? existing.x : width / 2 + (Math.random() - 0.5) * 200,
         y: existing ? existing.y : height / 2 + (Math.random() - 0.5) * 200,
+        fixed: existing ? existing.fixed : false,
         vx: 0,
         vy: 0,
       };
@@ -207,9 +328,9 @@ export default function Orchestrator() {
     setLinks(initialLinks);
 
     // Physics constants
-    const repulsion = 400;
-    const attraction = 0.08;
-    const gravity = 0.03;
+    const repulsion = 4500;
+    const attraction = 0.03;
+    const gravity = 0.01;
     const friction = 0.82;
     const center = { x: width / 2, y: height / 2 };
 
@@ -224,7 +345,7 @@ export default function Orchestrator() {
           const dy = n2.y - n1.y;
           const distSq = dx * dx + dy * dy + 0.1;
           const dist = Math.sqrt(distSq);
-          if (dist < 180) {
+          if (dist < 350) {
             const force = repulsion / distSq;
             n1.vx -= (dx / dist) * force;
             n1.vy -= (dy / dist) * force;
@@ -232,10 +353,14 @@ export default function Orchestrator() {
         });
 
         // Gravity/Pull to center
+        // Documents are pulled to the center. Other nodes are not pulled to the center,
+        // allowing the spring forces to naturally cluster them around their parent Document.
+        let nodeGravity = n1.type === 'Document' ? gravity : 0.0005;
+        
         const dx = center.x - n1.x;
         const dy = center.y - n1.y;
-        n1.vx += dx * gravity;
-        n1.vy += dy * gravity;
+        n1.vx += dx * nodeGravity;
+        n1.vy += dy * nodeGravity;
       });
 
       // Attraction along springs/links
@@ -245,17 +370,17 @@ export default function Orchestrator() {
         const dx = t.x - s.x;
         const dy = t.y - s.y;
         const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const targetDist = link.isEvidenceLink ? 80 : 120;
+        const targetDist = link.isEvidenceLink ? 160 : 250;
         const force = (dist - targetDist) * attraction;
 
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
 
-        if (!s.dragging) {
+        if (!s.dragging && !s.fixed) {
           s.vx += fx;
           s.vy += fy;
         }
-        if (!t.dragging) {
+        if (!t.dragging && !t.fixed) {
           t.vx -= fx;
           t.vy -= fy;
         }
@@ -263,11 +388,14 @@ export default function Orchestrator() {
 
       // Update positions
       initialNodes.forEach((n) => {
-        if (!n.dragging) {
+        if (!n.dragging && !n.fixed) {
           n.x += n.vx;
           n.y += n.vy;
           n.vx *= friction;
           n.vy *= friction;
+        } else {
+          n.vx = 0;
+          n.vy = 0;
         }
       });
 
@@ -285,6 +413,7 @@ export default function Orchestrator() {
   const handleNodeMouseDown = (e, node) => {
     e.stopPropagation();
     node.dragging = true;
+    node.fixed = true; // Pin node in place once interacted with
     draggingNodeRef.current = node;
   };
 
@@ -396,33 +525,22 @@ export default function Orchestrator() {
         </form>
 
         <div className="flex gap-16 items-center">
-          <div className="date-box">
-            <span className="text-sm text-muted">Time Anchor:</span>
-            <input
-              type="date"
-              className="input"
-              value={investigationDate}
-              onChange={(e) => setInvestigationDate(e.target.value)}
-            />
-          </div>
-
           <div className="flex items-center gap-8">
-            <span className="text-sm text-muted">Depth:</span>
-            <select
-              className="input"
-              style={{ width: 70 }}
-              value={depth}
-              onChange={(e) => setDepth(Number(e.target.value))}
-            >
-              <option value={1}>1</option>
-              <option value={2}>2</option>
-              <option value={3}>3</option>
-            </select>
+            <span className="text-sm text-muted">Fetch Type:</span>
+            <button className={`btn btn-sm`} style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-subtle)', color: 'var(--accent-cyan)' }} onClick={() => handleTypeQuery('Entity')}>Entities</button>
+            <button className={`btn btn-sm`} style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-subtle)', color: 'var(--status-completed)' }} onClick={() => handleTypeQuery('Document')}>Docs</button>
+            <button className={`btn btn-sm`} style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-subtle)', color: '#facc15' }} onClick={() => handleTypeQuery('Claim')}>Claims</button>
+            <button className={`btn btn-sm`} style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-subtle)', color: '#9ca3af' }} onClick={() => handleTypeQuery('Chunk')}>Chunks</button>
           </div>
 
-          <button className="btn btn-secondary" onClick={resetZoom}>
-            Reset Zoom
-          </button>
+          <div className="flex items-center gap-4" style={{ marginLeft: 'auto' }}>
+            <button className="btn btn-secondary" onClick={() => { setGraphData({ nodes: [], edges: [] }); setSelectedNode(null); }}>
+              Clear Board
+            </button>
+            <button className="btn btn-secondary" onClick={resetZoom}>
+              Reset Zoom
+            </button>
+          </div>
         </div>
       </div>
 
@@ -474,11 +592,13 @@ export default function Orchestrator() {
 
               <g transform={`translate(${transform.x}, ${transform.y}) scale(${transform.k})`}>
                 {/* 1. Draw Edges */}
-                {links.map((link, index) => {
+                {links.filter((link) => {
                   const s = link.sourceNode;
                   const t = link.targetNode;
-                  if (!s || !t) return null;
-
+                  return s && t;
+                }).map((link, index) => {
+                  const s = link.sourceNode;
+                  const t = link.targetNode;
                   const isEvidence = link.isEvidenceLink;
                   const midX = (s.x + t.x) / 2;
                   const midY = (s.y + t.y) / 2;
@@ -514,6 +634,8 @@ export default function Orchestrator() {
                 {nodes.map((node) => {
                   const isCentral = node.name.toLowerCase() === searchQuery.toLowerCase();
                   const isDoc = node.type === 'Document';
+                  const isClaim = node.type === 'Claim';
+                  const isChunk = node.type === 'Chunk';
 
                   return (
                     <g
@@ -540,6 +662,31 @@ export default function Orchestrator() {
                             filter: selectedNode?.id === node.id ? 'drop-shadow(0 0 6px rgba(0, 229, 255, 0.4))' : 'none',
                           }}
                         />
+                      ) : isClaim ? (
+                        /* Claim Node: Triangle */
+                        <polygon
+                          points="0,-14 12,8 -12,8"
+                          style={{
+                            stroke: selectedNode?.id === node.id ? 'var(--accent-cyan)' : '#facc15',
+                            fill: 'rgba(250, 204, 21, 0.1)',
+                            strokeWidth: 2,
+                            filter: selectedNode?.id === node.id ? 'drop-shadow(0 0 6px rgba(0, 229, 255, 0.4))' : 'none',
+                          }}
+                        />
+                      ) : isChunk ? (
+                        /* Chunk Node: Small Square */
+                        <rect
+                          x={-6}
+                          y={-6}
+                          width={12}
+                          height={12}
+                          rx={2}
+                          style={{
+                            stroke: selectedNode?.id === node.id ? 'var(--accent-cyan)' : '#9ca3af',
+                            fill: 'rgba(156, 163, 175, 0.1)',
+                            strokeWidth: 1.5,
+                          }}
+                        />
                       ) : (
                         /* Entity Node: Circle */
                         <circle
@@ -554,12 +701,16 @@ export default function Orchestrator() {
                       )}
 
                       {/* Labels */}
-                      <text y={isDoc ? 24 : isCentral ? 30 : 24} className="node-label">
-                        {node.name}
-                      </text>
-                      <text y={isDoc ? 34 : isCentral ? 40 : 34} className="node-sublabel">
-                        {node.type}
-                      </text>
+                      {(!isChunk) && (
+                        <text y={isDoc ? 24 : isCentral ? 30 : 24} className="node-label">
+                          {node.name}
+                        </text>
+                      )}
+                      {(!isChunk && !isClaim) && (
+                        <text y={isDoc ? 34 : isCentral ? 40 : 34} className="node-sublabel">
+                          {node.type}
+                        </text>
+                      )}
                     </g>
                   );
                 })}
@@ -573,12 +724,18 @@ export default function Orchestrator() {
                 <span>Entity</span>
               </div>
               <div className="flex items-center gap-8" style={{ marginBottom: 4 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: 'var(--bg-hover)', border: '2px solid var(--accent-purple)' }}></span>
-                <span>Subject of Query</span>
-              </div>
-              <div className="flex items-center gap-8">
                 <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: '#1a1a24', border: '2px solid var(--status-completed)' }}></span>
                 <span>Evidence Document</span>
+              </div>
+              <div className="flex items-center gap-8" style={{ marginBottom: 4 }}>
+                <svg width="12" height="12" style={{ overflow: 'visible' }}>
+                  <polygon points="6,0 12,10 0,10" style={{ fill: 'rgba(250, 204, 21, 0.1)', stroke: '#facc15', strokeWidth: 1.5 }} />
+                </svg>
+                <span>Claim</span>
+              </div>
+              <div className="flex items-center gap-8">
+                <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: 'rgba(156, 163, 175, 0.1)', border: '1.5px solid #9ca3af' }}></span>
+                <span>Text Chunk</span>
               </div>
             </div>
           </div>
@@ -644,37 +801,57 @@ export default function Orchestrator() {
                     </div>
                   )}
                 </div>
+              ) : selectedNode.type === 'Claim' || selectedNode.type === 'Chunk' ? (
+                <div>
+                  <h4 className="text-sm text-muted" style={{ marginBottom: 12 }}>Full Text</h4>
+                  <p className="text-sm" style={{ padding: 12, background: 'var(--bg-deep)', borderRadius: 6 }}>
+                    {selectedNode.full_text || 'No text available.'}
+                  </p>
+                  {selectedNode.type === 'Claim' && selectedNode.status && (
+                    <div style={{ marginTop: 12 }}>
+                      <span className="text-xs text-muted">Status: </span>
+                      <span className="text-sm text-mono" style={{ color: selectedNode.status === 'TRUE' ? '#10b981' : selectedNode.status === 'FALSE' ? '#ef4444' : '#f59e0b' }}>
+                        {selectedNode.status}
+                      </span>
+                    </div>
+                  )}
+                </div>
               ) : (
                 /* Entity relations inspection */
                 <div>
                   <h4 className="text-sm text-muted" style={{ marginBottom: 12 }}>Associated Evidence Sources</h4>
-                  {links.filter((l) => l.targetNode?.id === selectedNode.id && l.isEvidenceLink).length === 0 ? (
-                    <p className="text-sm text-muted">No directly connected evidence document found in current query context.</p>
-                  ) : (
-                    <div className="flex flex-col gap-8">
-                      {links
-                        .filter((l) => l.targetNode?.id === selectedNode.id && l.isEvidenceLink)
-                        .map((l, i) => {
-                          const doc = l.sourceNode;
-                          return (
-                            <div
-                              key={i}
-                              className="evidence-item"
-                              style={{ cursor: 'pointer' }}
-                              onClick={() => setSelectedNode(doc)}
-                            >
-                              <div className="evidence-header">
-                                <div className="evidence-title">{doc.name}</div>
-                                <span className="text-mono text-xs text-cyan">T={doc.trust_score}</span>
-                              </div>
-                              <span className="text-xs text-muted" style={{ textTransform: 'capitalize' }}>
-                                Source type: {doc.source_type?.replace('_', ' ')}
-                              </span>
+                  {(() => {
+                    const connectedDocs = links
+                      .filter(l => (l.targetNode?.id === selectedNode.id && l.sourceNode?.type === 'Document') || 
+                                   (l.sourceNode?.id === selectedNode.id && l.targetNode?.type === 'Document'))
+                      .map(l => l.targetNode?.id === selectedNode.id ? l.sourceNode : l.targetNode);
+                    const uniqueDocs = Array.from(new Map(connectedDocs.map(d => [d.id, d])).values());
+
+                    if (uniqueDocs.length === 0) {
+                      return <p className="text-sm text-muted">No directly connected evidence document found in current query context.</p>;
+                    }
+
+                    return (
+                      <div className="flex flex-col gap-8">
+                        {uniqueDocs.map((doc, i) => (
+                          <div
+                            key={i}
+                            className="evidence-item"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setSelectedNode(doc)}
+                          >
+                            <div className="evidence-header">
+                              <div className="evidence-title">{doc.name}</div>
+                              <span className="text-mono text-xs text-cyan">T={doc.trust_score}</span>
                             </div>
-                          );
-                        })}
-                    </div>
-                  )}
+                            <span className="text-xs text-muted" style={{ textTransform: 'capitalize' }}>
+                              Source type: {doc.source_type?.replace('_', ' ')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

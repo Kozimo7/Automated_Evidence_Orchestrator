@@ -2,7 +2,14 @@
 
 This is the full **Automated Evidence Orchestration** pipeline. It features a high-performance backend ingestion module that accepts raw unstructured files (documents, images, audio, video), processes them locally to ensure data sovereignty, and normalizes them into a Unified Evidence Schema (JSON). 
 
-It also includes a sleek, React-based frontend dashboard for uploading evidence, viewing the **Evidence Vault**, monitoring real-time metrics in the **Processing Queue**, and managing your files.
+It also includes a sleek, React-based frontend dashboard for uploading evidence, viewing the **Evidence Vault**, monitoring real-time metrics in the **Processing Queue**, and exploring relationships dynamically in the **Graph Visualizer**.
+
+## Core Features & Implementations
+- **Sequential Priority Task Processing:** File parsing and LLM-powered Graph Ingestion are chained securely via Celery Priority Queues to prevent processing bottlenecks.
+- **Smart Graph Physics:** Interactive Graph Visualizer that clusters connected entities and claims dynamically around their parent source documents.
+- **Cascading Deletes:** Guaranteed data sanitization. Deleting a file cascades deeply to wipe its source media (S3/Local), structured data (PostgreSQL), and network topologies (Neo4j).
+- **Double-Barrel LLM Limits:** Hard-capped LLM extraction via prompt instructions and Python splicing ensures maximum efficiency and predictability.
+
 ## System Requirements
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
 - (Optional) Postman for API testing.
@@ -31,6 +38,10 @@ PROCESSED_DIR=/app/storage/processed
 
 # Upload Limit
 MAX_UPLOAD_SIZE_MB=500
+
+# Local LLM Extraction Limits
+MAX_EXTRACT_ENTITIES=15
+MAX_EXTRACT_CLAIMS=15
 
 # Whisper Configuration
 WHISPER_MODEL=base

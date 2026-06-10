@@ -74,6 +74,18 @@ class RelationRecord(BaseModel):
     valid_to: str | None = None
 
 
+class ClaimRecord(BaseModel):
+    claim_id: str
+    claim_text: str
+    status: str | None = None
+    relationship: str  # "SUPPORTS" or "CONTRADICTS"
+
+
+class ChunkRecord(BaseModel):
+    chunk_id: str
+    text: str
+
+
 class EvidenceRecord(BaseModel):
     doc_id: str
     title: str | None
@@ -84,6 +96,8 @@ class EvidenceRecord(BaseModel):
     corroboration_count: int
     has_conflict: bool
     relations: list[RelationRecord]
+    claims: list[ClaimRecord] = []
+    chunks: list[ChunkRecord] = []
 
 
 class EvidenceQueryResponse(BaseModel):

@@ -62,6 +62,14 @@ class Settings(BaseSettings):
     # ── Ollama (Local LLM) ────────────────────────────────────────
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "mistral"
+    OLLAMA_EMBEDDING_MODEL: str = "nomic-embed-text"
+    
+    # ── Extraction Limits ─────────────────────────────────────────
+    MAX_EXTRACT_ENTITIES: int = 15
+    MAX_EXTRACT_CLAIMS: int = 15
+
+    # ── Vector Search ─────────────────────────────────────────────
+    VECTOR_INDEX_DIMENSION: int = 768   # nomic-embed-text output dim
 
     @property
     def database_url_sync(self) -> str:

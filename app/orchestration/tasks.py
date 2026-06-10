@@ -37,7 +37,7 @@ def ingest_to_graph(self, evidence_id: str) -> dict:
             logger.error("EvidenceFile not found: %s", evidence_id)
             return {"status": "FAILED", "error": "Record not found"}
 
-        if evidence.status != "COMPLETED":
+        if evidence.status != "PROCESSING":
             logger.warning(
                 "Evidence %s is in status %s — skipping graph ingestion",
                 evidence_id,
@@ -55,9 +55,20 @@ def ingest_to_graph(self, evidence_id: str) -> dict:
             logger.error("Failed to parse normalised JSON: %s", exc)
             return {"status": "FAILED", "error": str(exc)}
 
+    def update_progress(step: str, progress: int):
+        self.update_state(state="PROGRESS", meta={"step": step, "progress": progress})
+
     try:
-        result = ingest_document_to_graph(unified_json)
+        result = ingest_document_to_graph(unified_json, progress_callback=update_progress)
         logger.info("✔ Graph ingestion complete for evidence_id=%s", evidence_id)
+        
+        # Mark as fully COMPLETED in Postgres now that graph ingestion is done
+        with SyncSessionLocal() as session:
+            evidence_final = session.query(EvidenceFile).filter_by(id=evidence_id).first()
+            if evidence_final:
+                evidence_final.status = "COMPLETED"
+                session.commit()
+                
         return {"status": "COMPLETED", **result}
     except Exception as exc:
         logger.exception("Graph ingestion failed for evidence_id=%s", evidence_id)

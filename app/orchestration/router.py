@@ -122,3 +122,23 @@ def trigger_ingest(evidence_id: str, background_tasks: BackgroundTasks):
         "evidence_id": evidence_id,
         "message": "Graph ingestion task enqueued.",
     }
+
+
+@router.get(
+    "/nodes/{node_type}",
+    summary="Get all nodes of a specific type",
+    description="Returns nodes of a specific type along with their immediate connections.",
+)
+def get_nodes_by_type(node_type: str, limit: int = 50):
+    from app.orchestration.retriever import retrieve_nodes_by_type
+    try:
+        result = retrieve_nodes_by_type(node_type=node_type, limit=limit)
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as exc:
+        logger.exception("Node type query failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Graph query failed: {exc}",
+        ) from exc

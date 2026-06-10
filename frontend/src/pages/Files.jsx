@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { listEvidence } from '../api/client';
+import { listEvidence, nukeSystem } from '../api/client';
 import './Files.css';
 
 const FILE_TYPE_ICONS = {
@@ -18,6 +18,10 @@ export default function Files() {
   const [filterType, setFilterType] = useState('');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('date-desc');
+  
+  // Nuke System State
+  const [showNukeModal, setShowNukeModal] = useState(false);
+  const [nukeText, setNukeText] = useState('');
 
   useEffect(() => {
     loadFiles();
@@ -106,8 +110,60 @@ export default function Files() {
             <option value="name-asc">Name (A-Z)</option>
             <option value="name-desc">Name (Z-A)</option>
           </select>
+          <button 
+            className="btn btn-primary" 
+            style={{ background: '#ef4444', borderColor: '#b91c1c', marginLeft: 'auto' }}
+            onClick={() => setShowNukeModal(true)}
+          >
+            Files Wipe
+          </button>
         </div>
       </div>
+
+      {/* Nuke System Modal */}
+      {showNukeModal && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div className="card" style={{ width: 400, border: '1px solid #ef4444' }}>
+            <h2 style={{ color: '#ef4444', marginTop: 0 }}>System Wipe</h2>
+            <p className="text-muted" style={{ marginBottom: 20 }}>
+              This will permanently destroy ALL evidence in Neo4j, PostgreSQL, and Storage.
+              <br/><br/>
+              Type <strong style={{ color: '#fff' }}>permanently delete</strong> to confirm.
+            </p>
+            <input 
+              type="text" 
+              className="input" 
+              value={nukeText} 
+              onChange={(e) => setNukeText(e.target.value)} 
+              placeholder="permanently delete"
+              style={{ width: '100%', marginBottom: 20 }}
+            />
+            <div className="flex gap-8 justify-end">
+              <button className="btn btn-secondary" onClick={() => { setShowNukeModal(false); setNukeText(''); }}>Cancel</button>
+              <button 
+                className="btn btn-primary" 
+                style={{ background: '#ef4444', borderColor: '#b91c1c' }}
+                disabled={nukeText !== 'permanently delete'}
+                onClick={async () => {
+                  try {
+                    await nukeSystem();
+                    setShowNukeModal(false);
+                    setNukeText('');
+                    loadFiles();
+                    alert("System completely wiped.");
+                  } catch (err) {
+                    alert("Nuke failed: " + err);
+                  }
+                }}
+              >
+                Execute
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* File grid */}
       {loading ? (

@@ -112,6 +112,30 @@ export async function getWorkerStatus() {
   return res.json();
 }
 
+/**
+ * Clear the worker logs.
+ * @returns {Promise<{status: string}>}
+ */
+export async function clearWorkerLogs() {
+  const res = await fetch(`${API_BASE}/worker/logs/clear`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Clear logs failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Wipe the entire system state (Neo4j, Postgres, Storage, Celery)
+ * @returns {Promise<{status: string, message: string}>}
+ */
+export async function nukeSystem() {
+  const res = await fetch(`${API_BASE}/system/nuke`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`System nuke failed: ${res.status}`);
+  return res.json();
+}
+
 // ── Orchestration API ────────────────────────────────────────────────────────
 
 const ORCHESTRATION_BASE = 'http://localhost:8000/orchestration';
@@ -173,3 +197,13 @@ export async function triggerGraphIngest(evidenceId) {
   return res.json();
 }
 
+/**
+ * Fetch all nodes of a specific type.
+ * @param {string} nodeType ('Document', 'Entity', 'Claim', 'Chunk')
+ * @returns {Promise<{nodes: Array, edges: Array}>}
+ */
+export async function queryNodesByType(nodeType) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/nodes/${nodeType}`);
+  if (!res.ok) throw new Error(`Query nodes by type failed: ${res.status}`);
+  return res.json();
+}

@@ -6,7 +6,6 @@ const NAV_ITEMS = [
   { path: '/files',      label: 'Files',       icon: '📁' },
   { path: '/processing', label: 'Processing',  icon: '⚡' },
   { path: '/orchestrator', label: 'Orchestrator', icon: '◈' },
-  { path: '/reports',    label: 'Reports [MOCK]',     icon: '📊' },
   { path: '/admin',      label: 'Admin [MOCK]',       icon: '⚙️' },
 ];
 

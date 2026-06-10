@@ -46,6 +46,11 @@ class StorageBackend(ABC):
         """Delete the file stored at *key*."""
         ...
 
+    @abstractmethod
+    def delete_all(self) -> None:
+        """Wipe all files from the storage backend."""
+        ...
+
 
 # ── Local filesystem backend ────────────────────────────────────────
 
@@ -77,6 +82,18 @@ class LocalStorageBackend(StorageBackend):
             logger.info("LocalStorage — deleted %s", path)
         except Exception as e:
             logger.error("LocalStorage — failed to delete %s: %s", path, e)
+
+    def delete_all(self) -> None:
+        import shutil
+        try:
+            for item in self._base.iterdir():
+                if item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+                else:
+                    item.unlink(missing_ok=True)
+            logger.warning("LocalStorage — entirely WIPPED directory %s", self._base)
+        except Exception as e:
+            logger.error("LocalStorage — failed to wipe directory: %s", e)
 
 
 # ── Amazon S3 backend ───────────────────────────────────────────────
@@ -138,6 +155,17 @@ class S3StorageBackend(StorageBackend):
             logger.info("S3Storage — deleted s3://%s/%s", self._bucket, key)
         except Exception as e:
             logger.error("S3Storage — failed to delete s3://%s/%s: %s", self._bucket, key, e)
+
+    def delete_all(self) -> None:
+        try:
+            paginator = self._client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self._bucket):
+                if "Contents" in page:
+                    objects = [{"Key": obj["Key"]} for obj in page["Contents"]]
+                    self._client.delete_objects(Bucket=self._bucket, Delete={"Objects": objects})
+            logger.warning("S3Storage — entirely WIPPED bucket s3://%s", self._bucket)
+        except Exception as e:
+            logger.error("S3Storage — failed to wipe bucket s3://%s: %s", self._bucket, e)
 
 
 # ── Factory ─────────────────────────────────────────────────────────
