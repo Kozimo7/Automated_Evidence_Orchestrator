@@ -2,7 +2,7 @@
 
 This is the full **Automated Evidence Orchestration** pipeline. It features a high-performance backend ingestion module that accepts raw unstructured files (documents, images, audio, video), processes them locally to ensure data sovereignty, and normalizes them into a Unified Evidence Schema (JSON). 
 
-It also includes a sleek, React-based frontend dashboard for uploading evidence, viewing the **Evidence Vault**, monitoring real-time metrics in the **Processing Queue**, and exploring relationships dynamically in the **Graph Visualizer**.
+It also includes a sleek, React-based frontend dashboard for uploading evidence, viewing the **Evidence Vault**, monitoring real-time metrics in the **Processing Queue**, exploring relationships dynamically in the **Graph Visualizer**, and tracking system health in the **Admin Dashboard**.
 
 ## Core Features & Implementations
 - **Sequential Priority Task Processing:** File parsing and LLM-powered Graph Ingestion are chained securely via Celery Priority Queues to prevent processing bottlenecks.
@@ -112,6 +112,8 @@ From the dashboard, you can:
 - **Command Center:** View quick statistics on your uploaded files.
 - **Evidence Vault:** Browse, search, filter, and delete ingested evidence.
 - **Processing Queue:** Monitor real-time worker logs, active Celery tasks, and throughput metrics as your files are parsed.
+- **Graph Visualizer:** Dynamically explore relationships between entities, claims, and source documents using an interactive physics-based node map.
+- **Admin Dashboard:** Monitor live system health for all infrastructure (PostgreSQL, Redis, Neo4j, Celery, Ollama), track total container uptimes, and view current environment settings and Ollama models.
 
 ---
 

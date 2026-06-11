@@ -6,7 +6,7 @@ const NAV_ITEMS = [
   { path: '/files',      label: 'Files',       icon: '📁' },
   { path: '/processing', label: 'Processing',  icon: '⚡' },
   { path: '/orchestrator', label: 'Orchestrator', icon: '◈' },
-  { path: '/admin',      label: 'Admin [MOCK]',       icon: '⚙️' },
+  { path: '/admin',      label: 'Admin',       icon: '⚙️' },
 ];
 
 export default function Sidebar() {

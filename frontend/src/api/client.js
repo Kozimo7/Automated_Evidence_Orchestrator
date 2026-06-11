@@ -91,6 +91,36 @@ export async function healthCheck() {
 }
 
 /**
+ * Get detailed health status for every backing service.
+ * @returns {Promise<{services: Object}>}
+ */
+export async function getServiceHealth() {
+  const res = await fetch('http://localhost:8000/health/services');
+  if (!res.ok) throw new Error(`Service health failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get the current system settings/configuration.
+ * @returns {Promise<Object>}
+ */
+export async function getSystemSettings() {
+  const res = await fetch('http://localhost:8000/system/settings');
+  if (!res.ok) throw new Error(`System settings failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get aggregated system information (stats, uptime, graph, storage).
+ * @returns {Promise<Object>}
+ */
+export async function getSystemInfo() {
+  const res = await fetch('http://localhost:8000/system/info');
+  if (!res.ok) throw new Error(`System info failed: ${res.status}`);
+  return res.json();
+}
+
+/**
  * Delete an evidence file from storage and database.
  * @param {string} id
  * @returns {Promise<void>}
