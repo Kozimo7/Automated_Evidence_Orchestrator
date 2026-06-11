@@ -4,7 +4,7 @@ import Dashboard from './pages/Dashboard';
 import Files from './pages/Files';
 import EvidenceDetail from './pages/EvidenceDetail';
 import Processing from './pages/Processing';
-import Reports from './pages/Reports';
+import Orchestrator from './pages/Orchestrator';
 import Admin from './pages/Admin';
 
 export default function App() {
@@ -16,10 +16,11 @@ export default function App() {
           <Route path="/files" element={<Files />} />
           <Route path="/files/:id" element={<EvidenceDetail />} />
           <Route path="/processing" element={<Processing />} />
-          <Route path="/reports" element={<Reports />} />
+          <Route path="/orchestrator" element={<Orchestrator />} />
           <Route path="/admin" element={<Admin />} />
         </Route>
       </Routes>
     </BrowserRouter>
   );
 }
+

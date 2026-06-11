@@ -10,7 +10,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -84,16 +84,24 @@ async def upload_evidence(
         # ── 2. SHA-256 hash ──────────────────────────────────────────
         file_hash = hashlib.sha256(content).hexdigest()
 
-        # ── 3. Duplicate check (warn, don't reject) ─────────────────
+        # ── 3. Duplicate check (reject) ─────────────────
         result = await db.execute(
             select(EvidenceFile).where(EvidenceFile.file_hash == file_hash).limit(1)
         )
         if result.scalars().first() is not None:
             logger.warning(
-                "Duplicate file detected — hash=%s filename=%s",
+                "Duplicate file rejected — hash=%s filename=%s",
                 file_hash,
                 file.filename,
             )
+            results.append(UploadResult(
+                evidence_id=uuid.uuid4(),  # dummy ID for error
+                file_name=file.filename,
+                file_hash=file_hash,
+                status="FAILED",
+                message="File already exists (duplicate hash detected).",
+            ))
+            continue
 
         # ── 4. Classify ──────────────────────────────────────────────
         mime_type = file.content_type or "application/octet-stream"
@@ -119,8 +127,8 @@ async def upload_evidence(
         await db.commit()
 
         # ── 7. Dispatch async processing task ────────────────────────
-        process_file.delay(str(evidence_id))
-        logger.info("Queued process_file task for evidence_id=%s", evidence_id)
+        process_file.apply_async(args=[str(evidence_id)], task_id=f"process_{evidence_id}", priority=0)
+        logger.info("Queued process_file task for evidence_id=%s with priority=0", evidence_id)
 
         results.append(UploadResult(
             evidence_id=evidence_id,
@@ -198,16 +206,50 @@ async def get_worker_status(
     active_result = await db.execute(
         select(EvidenceFile).where(EvidenceFile.status == "PROCESSING").order_by(EvidenceFile.uploaded_at.desc())
     )
-    active_tasks = [
-        {
-            "id": str(e.id),
+    from app.worker.celery_app import celery_app
+    from celery.result import AsyncResult
+
+    active_tasks = []
+    for e in active_result.scalars().all():
+        eid = str(e.id)
+        # Try fetching graph task state first (since it's the second phase)
+        graph_res = AsyncResult(f"graph_{eid}", app=celery_app)
+        process_res = AsyncResult(f"process_{eid}", app=celery_app)
+        
+        step = "Processing file..."
+        progress = 5
+        
+        if graph_res.state == "PROGRESS":
+            info = graph_res.info or {}
+            step = info.get("step", "Analyzing Knowledge Graph...")
+            progress = info.get("progress", 50)
+        elif process_res.state == "PROGRESS":
+            info = process_res.info or {}
+            step = info.get("step", "Ingesting document...")
+            progress = info.get("progress", 10)
+            # Scale process progress to 0-50% since it's phase 1
+            progress = int(progress * 0.5)
+        elif graph_res.state == "PENDING" and process_res.state == "SUCCESS":
+            step = "Queued for Graph Extraction..."
+            progress = 50
+        elif graph_res.state in ("STARTED", "PENDING"):
+            step = "Starting Graph Extraction..."
+            progress = 50
+        elif graph_res.state == "SUCCESS":
+            step = "Finalizing..."
+            progress = 100
+            
+        # Scale graph progress to 50-100%
+        if graph_res.state == "PROGRESS":
+            progress = 50 + int(progress * 0.5)
+
+        active_tasks.append({
+            "id": eid,
             "file": e.file_name,
             "type": e.file_type,
-            "stage": "Processing file...",
-            "progress": 50 # Default pseudo-progress since we don't have granular stages yet
-        }
-        for e in active_result.scalars().all()
-    ]
+            "stage": step,
+            "progress": progress
+        })
     
     # 2. Completed Today
     today = datetime.datetime.now(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -255,6 +297,17 @@ async def get_worker_status(
         "processed_bytes_today": processed_bytes_today,
         "logs": logs
     }
+
+@router.post("/worker/logs/clear")
+async def clear_worker_logs() -> dict:
+    import os
+    log_file = "/app/storage/worker.log"
+    try:
+        if os.path.exists(log_file):
+            open(log_file, "w").close()
+        return {"status": "cleared"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
 
 
 # ── Status endpoint ──────────────────────────────────────────────
@@ -357,9 +410,48 @@ async def delete_evidence(
     if evidence.processed_storage_path:
         storage.delete(evidence.processed_storage_path)
 
-    # 3. Delete from DB
+    # 3. Delete from Neo4j
+    try:
+        from app.orchestration.graph_db import delete_document_from_graph
+        delete_document_from_graph(str(evidence_id))
+    except Exception as e:
+        logger.error("Failed to delete document %s from Neo4j: %s", evidence_id, e)
+
+    # 4. Delete from DB
     await db.delete(evidence)
     await db.commit()
     
     from fastapi.responses import Response
     return Response(status_code=204)
+
+
+# ── Global System Wipe ───────────────────────────────────────────
+@router.post(
+    "/system/nuke",
+    summary="Wipe all evidence data",
+    description="Danger! Drops PostgreSQL, Neo4j, Local/S3 Storage, and purges Celery tasks.",
+)
+async def wipe_system(db: AsyncSession = Depends(get_db)):
+    logger.warning("SYSTEM WIPE INITIATED")
+    
+    # 1. Purge Celery Queue (stops new tasks)
+    from app.worker.celery_app import celery_app
+    celery_app.control.purge()
+
+    # 2. Delete all from Postgres
+    await db.execute(delete(EvidenceFile))
+    await db.commit()
+
+    # 3. Wipe Storage
+    storage = get_storage_backend()
+    storage.delete_all()
+
+    # 4. Wipe Neo4j
+    try:
+        from app.orchestration.graph_db import get_session as get_neo4j_session
+        with get_neo4j_session() as session:
+            session.run("MATCH (n) DETACH DELETE n")
+    except Exception as e:
+        logger.error("Failed to wipe Neo4j graph: %s", e)
+
+    return {"status": "success", "message": "System entirely wiped."}

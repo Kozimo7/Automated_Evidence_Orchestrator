@@ -91,6 +91,36 @@ export async function healthCheck() {
 }
 
 /**
+ * Get detailed health status for every backing service.
+ * @returns {Promise<{services: Object}>}
+ */
+export async function getServiceHealth() {
+  const res = await fetch('http://localhost:8000/health/services');
+  if (!res.ok) throw new Error(`Service health failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get the current system settings/configuration.
+ * @returns {Promise<Object>}
+ */
+export async function getSystemSettings() {
+  const res = await fetch('http://localhost:8000/system/settings');
+  if (!res.ok) throw new Error(`System settings failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Get aggregated system information (stats, uptime, graph, storage).
+ * @returns {Promise<Object>}
+ */
+export async function getSystemInfo() {
+  const res = await fetch('http://localhost:8000/system/info');
+  if (!res.ok) throw new Error(`System info failed: ${res.status}`);
+  return res.json();
+}
+
+/**
  * Delete an evidence file from storage and database.
  * @param {string} id
  * @returns {Promise<void>}
@@ -109,5 +139,101 @@ export async function deleteEvidence(id) {
 export async function getWorkerStatus() {
   const res = await fetch(`${API_BASE}/worker-status`);
   if (!res.ok) throw new Error(`Worker status failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Clear the worker logs.
+ * @returns {Promise<{status: string}>}
+ */
+export async function clearWorkerLogs() {
+  const res = await fetch(`${API_BASE}/worker/logs/clear`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Clear logs failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Wipe the entire system state (Neo4j, Postgres, Storage, Celery)
+ * @returns {Promise<{status: string, message: string}>}
+ */
+export async function nukeSystem() {
+  const res = await fetch(`${API_BASE}/system/nuke`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`System nuke failed: ${res.status}`);
+  return res.json();
+}
+
+// ── Orchestration API ────────────────────────────────────────────────────────
+
+const ORCHESTRATION_BASE = 'http://localhost:8000/orchestration';
+
+/**
+ * Query evidence chains and compute trust score for an entity.
+ * @param {string} entityName
+ * @param {string|null} [investigationDate=null] ISO 8601 Date
+ * @param {number} [minTrust=0.10]
+ * @param {number} [maxResults=20]
+ * @returns {Promise<{entity: string, claim_confidence: number, evidence: Array}>}
+ */
+export async function queryEvidence(entityName, investigationDate = null, minTrust = 0.10, maxResults = 20) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entity_name: entityName,
+      investigation_date: investigationDate,
+      min_trust_threshold: minTrust,
+      max_results: maxResults,
+    }),
+  });
+  if (!res.ok) throw new Error(`Query evidence failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Retrieve the relationship subgraph around an entity.
+ * @param {string} entityName
+ * @param {string|null} [investigationDate=null] ISO 8601 Date
+ * @param {number} [depth=2]
+ * @returns {Promise<{entity: string, nodes: Array, edges: Array}>}
+ */
+export async function queryGraph(entityName, investigationDate = null, depth = 2) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/graph`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entity_name: entityName,
+      investigation_date: investigationDate,
+      depth,
+    }),
+  });
+  if (!res.ok) throw new Error(`Query graph failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Manually trigger graph ingestion for a document.
+ * @param {string} evidenceId
+ * @returns {Promise<Object>}
+ */
+export async function triggerGraphIngest(evidenceId) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/ingest/${evidenceId}`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Trigger graph ingest failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Fetch all nodes of a specific type.
+ * @param {string} nodeType ('Document', 'Entity', 'Claim', 'Chunk')
+ * @returns {Promise<{nodes: Array, edges: Array}>}
+ */
+export async function queryNodesByType(nodeType) {
+  const res = await fetch(`${ORCHESTRATION_BASE}/nodes/${nodeType}`);
+  if (!res.ok) throw new Error(`Query nodes by type failed: ${res.status}`);
   return res.json();
 }

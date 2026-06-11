@@ -32,6 +32,25 @@ services:
       timeout: 5s
       retries: 5
 
+  neo4j:
+    image: neo4j:5
+    container_name: evidence_neo4j
+    ports:
+      - "7474:7474"   # HTTP browser UI
+      - "7687:7687"   # Bolt protocol
+    environment:
+      NEO4J_AUTH: "neo4j/evidence_pass"
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
+    volumes:
+      - neo4jdata:/data
+      - neo4jlogs:/logs
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "evidence_pass", "RETURN 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
   # ── Application ──────────────────────────────────────────────
   api:
     build: .
@@ -53,10 +72,23 @@ services:
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
       AWS_REGION: "${AWS_REGION:-eu-north-1}"
       S3_BUCKET_NAME: "${S3_BUCKET_NAME:-evidence-orchestrator}"
+      NEO4J_URI: "bolt://neo4j:7687"
+      NEO4J_USER: "neo4j"
+      NEO4J_PASSWORD: "evidence_pass"
+      # Points to native macOS Ollama running on host (uses GPU)
+      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-mistral}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+      MAX_EXTRACT_ENTITIES: "${MAX_EXTRACT_ENTITIES:-15}"
+      MAX_EXTRACT_CLAIMS: "${MAX_EXTRACT_CLAIMS:-15}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      neo4j:
         condition: service_healthy
 
   worker:
@@ -82,17 +114,30 @@ services:
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
       AWS_REGION: "${AWS_REGION:-eu-north-1}"
       S3_BUCKET_NAME: "${S3_BUCKET_NAME:-evidence-orchestrator}"
+      NEO4J_URI: "bolt://neo4j:7687"
+      NEO4J_USER: "neo4j"
+      NEO4J_PASSWORD: "evidence_pass"
+      # Points to native macOS Ollama running on host (uses GPU)
+      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-mistral}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+      MAX_EXTRACT_ENTITIES: "${MAX_EXTRACT_ENTITIES:-15}"
+      MAX_EXTRACT_CLAIMS: "${MAX_EXTRACT_CLAIMS:-15}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      neo4j:
         condition: service_healthy
 
   frontend:
     image: node:20-alpine
     container_name: evidence_frontend
     working_dir: /app/frontend
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    command: sh -c "npm install && npm run dev"
     volumes:
       - ./frontend:/app/frontend
       - /app/frontend/node_modules
@@ -104,3 +149,5 @@ services:
 volumes:
   pgdata:
   whisper_cache:
+  neo4jdata:
+  neo4jlogs:

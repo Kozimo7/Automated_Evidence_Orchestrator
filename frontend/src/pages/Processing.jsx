@@ -9,6 +9,8 @@ export default function Processing() {
   const [logs, setLogs] = useState(["Waiting for worker logs..."]);
   const logContainerRef = useRef(null);
 
+  const [autoScroll, setAutoScroll] = useState(true);
+
   useEffect(() => {
     let isMounted = true;
     
@@ -30,7 +32,7 @@ export default function Processing() {
     }
 
     fetchData();
-    const interval = setInterval(fetchData, 2000);
+    const interval = setInterval(fetchData, 5000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -39,10 +41,18 @@ export default function Processing() {
 
   // Auto-scroll logs
   useEffect(() => {
-    if (logContainerRef.current) {
+    if (autoScroll && logContainerRef.current) {
       logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
     }
-  }, [logs]);
+  }, [logs, autoScroll]);
+
+  const handleScroll = () => {
+    if (logContainerRef.current) {
+      const { scrollHeight, scrollTop, clientHeight } = logContainerRef.current;
+      const isAtBottom = scrollHeight - scrollTop - clientHeight < 50;
+      setAutoScroll(isAtBottom);
+    }
+  };
 
   // Format bytes for display
   const formatMB = (bytes) => (bytes / (1024 * 1024)).toFixed(1) + ' MB';
@@ -104,8 +114,24 @@ export default function Processing() {
 
       {/* Log window */}
       <section>
-        <h2 className="section-title" style={{ marginBottom: 16 }}>Worker Logs</h2>
-        <div className="log-window" ref={logContainerRef}>
+        <div className="flex items-center justify-between" style={{ marginBottom: 16 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Worker Logs</h2>
+          <button 
+            className="btn btn-sm" 
+            style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-subtle)' }}
+            onClick={async () => {
+              try {
+                await import('../api/client').then(m => m.clearWorkerLogs());
+                setLogs(["Waiting for worker logs..."]);
+              } catch (e) {
+                console.error("Failed to clear logs", e);
+              }
+            }}
+          >
+            Clear Logs
+          </button>
+        </div>
+        <div className="log-window" ref={logContainerRef} onScroll={handleScroll}>
           {logs.map((line, i) => (
             <div key={i} className="log-line">{line}</div>
           ))}

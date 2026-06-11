@@ -21,6 +21,12 @@ celery_app = Celery(
 )
 
 celery_app.conf.update(
+    # Broker Options
+    broker_transport_options={
+        'priority_steps': list(range(10)),
+        'queue_order_strategy': 'priority',
+    },
+
     # Serialisation
     task_serializer="json",
     result_serializer="json",
@@ -37,6 +43,7 @@ celery_app.conf.update(
     # Add future modules here: "app.extraction.tasks", etc.
     imports=[
         "app.ingestion.tasks",
+        "app.orchestration.tasks",
     ],
 )
 

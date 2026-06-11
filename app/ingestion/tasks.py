@@ -1,14 +1,3 @@
-"""
-Celery tasks for the Ingestion module.
-
-Routes files to the appropriate processor (document or audio/video),
-builds the Unified Evidence Schema, and persists the output.
-
-Supports both local and S3 storage backends — the worker downloads the
-original file to a temporary local path (processors need filesystem access),
-processes it, then uploads the result back to the configured backend.
-"""
-
 import json
 import logging
 import os
@@ -38,6 +27,7 @@ def process_file(self, evidence_id: str) -> dict:
     4. Build the Unified Evidence Schema
     5. Upload the processed JSON to storage and update DB
     6. Clean up the temporary file
+    7. Chain → orchestration.ingest_to_graph
     """
     logger.info("▶ Starting processing for evidence_id=%s", evidence_id)
 
@@ -54,6 +44,8 @@ def process_file(self, evidence_id: str) -> dict:
             # ── Mark as PROCESSING ───────────────────────────────
             evidence.status = "PROCESSING"
             session.commit()
+            
+            self.update_state(state="PROGRESS", meta={"step": "Downloading original file...", "progress": 10})
 
             # ── Download original to a temp file ─────────────────
             logger.info(
@@ -74,15 +66,21 @@ def process_file(self, evidence_id: str) -> dict:
                 evidence.source_mime_type,
                 tmp_path,
             )
+            
+            self.update_state(state="PROGRESS", meta={"step": f"Extracting text from {evidence.file_type}...", "progress": 30})
 
             # ── Route to the correct processor ───────────────────
             processor = get_processor(evidence.file_type)
             result = processor.extract(tmp_path, evidence.source_mime_type)
+            
+            self.update_state(state="PROGRESS", meta={"step": "Building unified schema...", "progress": 50})
 
             # ── Build Unified Evidence Schema ────────────────────
             unified_schema = build_unified_schema(
                 evidence, result, file_size_bytes=len(raw_bytes),
             )
+            
+            self.update_state(state="PROGRESS", meta={"step": "Saving normalized data...", "progress": 80})
 
             # ── Upload processed JSON to storage ─────────────────
             json_bytes = json.dumps(
@@ -95,7 +93,7 @@ def process_file(self, evidence_id: str) -> dict:
             # ── Update DB ────────────────────────────────────────
             evidence.normalised_json = json.dumps(unified_schema, ensure_ascii=False)
             evidence.processed_storage_path = processed_key
-            evidence.status = "COMPLETED"
+            # Note: status remains 'PROCESSING' until graph ingestion completes.
             session.commit()
 
         except Exception as exc:
@@ -115,4 +113,12 @@ def process_file(self, evidence_id: str) -> dict:
                 logger.debug("Cleaned up temp file: %s", tmp_path)
 
     logger.info("✔ Completed processing for evidence_id=%s", evidence_id)
+
+    # ── Chain: populate the Knowledge Graph ──────────────────────
+    self.update_state(state="PROGRESS", meta={"step": "Enqueueing Knowledge Graph task...", "progress": 95})
+    # Import here to avoid circular imports at module load time
+    from app.orchestration.tasks import ingest_to_graph  # noqa: PLC0415
+    ingest_to_graph.apply_async(args=[evidence_id], task_id=f"graph_{evidence_id}", priority=9)
+    logger.info("↳ Enqueued graph ingestion for evidence_id=%s with priority=9", evidence_id)
+
     return {"status": "COMPLETED", "evidence_id": evidence_id}

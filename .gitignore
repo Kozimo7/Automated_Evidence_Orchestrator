@@ -25,6 +25,5 @@ storage/uploads/*
 Thumbs.db
 .DS_Store
 
-# ── Test artifacts ──
-g.py
-d.py
+# ── Logs ──
+storage
