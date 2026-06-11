@@ -26,4 +26,4 @@ Thumbs.db
 .DS_Store
 
 # ── Logs ──
-storage/worker.log
+storage
