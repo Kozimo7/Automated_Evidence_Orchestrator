@@ -120,6 +120,48 @@ export async function getSystemInfo() {
   return res.json();
 }
 
+const ADMIN_BASE = 'http://localhost:8000/api/v1/admin';
+
+/**
+ * Get dynamic compute settings (local CPU vs Colab GPU).
+ * @returns {Promise<{compute_mode: string, colab_url: string, colab_ollama_model: string, fallback_to_local: boolean, has_auth_token: boolean}>}
+ */
+export async function getComputeSettings() {
+  const res = await fetch(`${ADMIN_BASE}/compute-settings`);
+  if (!res.ok) throw new Error(`Get compute settings failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Save dynamic compute settings to Redis (takes effect immediately, no restart).
+ * @param {Object} payload
+ * @returns {Promise<Object>}
+ */
+export async function updateComputeSettings(payload) {
+  const res = await fetch(`${ADMIN_BASE}/compute-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Update compute settings failed: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Test connection to the unified Colab GPU tunnel URL.
+ * @param {{ colab_url?: string, colab_auth_token?: string }} payload
+ * @returns {Promise<{ok: boolean, gpu?: string, whisper_model?: string, ollama_status?: string, ollama_models?: string[], error?: string}>}
+ */
+export async function testColabConnection(payload = {}) {
+  const res = await fetch(`${ADMIN_BASE}/compute-settings/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Test connection failed: ${res.status}`);
+  return res.json();
+}
+
 /**
  * Delete an evidence file from storage and database.
  * @param {string} id
@@ -130,6 +172,19 @@ export async function deleteEvidence(id) {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+}
+
+/**
+ * Retry processing a failed or stuck evidence file.
+ * @param {string} id
+ * @returns {Promise<{status: string, stage: string, id: string}>}
+ */
+export async function retryEvidence(id) {
+  const res = await fetch(`${API_BASE}/${id}/retry`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Retry failed: ${res.status}`);
+  return res.json();
 }
 
 /**

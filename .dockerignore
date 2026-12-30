@@ -6,9 +6,12 @@ __pycache__/
 .git/
 .gitignore
 .env
-storage/uploads/*
-storage/processed/*
+frontend/
+storage/
+upload test/
 *.md
+*.ipynb
+*.log
 .idea/
 .vscode/
 g.py

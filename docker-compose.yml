@@ -54,6 +54,7 @@ services:
   # ── Application ──────────────────────────────────────────────
   api:
     build: .
+    image: evidence-orchestrator:latest
     container_name: evidence_api
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
@@ -75,10 +76,15 @@ services:
       NEO4J_URI: "bolt://neo4j:7687"
       NEO4J_USER: "neo4j"
       NEO4J_PASSWORD: "evidence_pass"
-      # Points to native macOS Ollama running on host (uses GPU)
+      # Points to native Windows/macOS Ollama running on host (uses GPU)
       OLLAMA_BASE_URL: "http://host.docker.internal:11434"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-mistral}"
-      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-embeddinggemma-2}"
+      COMPUTE_MODE: "${COMPUTE_MODE:-colab}"
+      COLAB_URL: "${COLAB_URL:-}"
+      COLAB_AUTH_TOKEN: "${COLAB_AUTH_TOKEN:-}"
+      COLAB_OLLAMA_MODEL: "${COLAB_OLLAMA_MODEL:-gemma4:26b}"
+      COLAB_FALLBACK_TO_LOCAL: "${COLAB_FALLBACK_TO_LOCAL:-true}"
       MAX_EXTRACT_ENTITIES: "${MAX_EXTRACT_ENTITIES:-15}"
       MAX_EXTRACT_CLAIMS: "${MAX_EXTRACT_CLAIMS:-15}"
     extra_hosts:
@@ -92,13 +98,12 @@ services:
         condition: service_healthy
 
   worker:
-    build: .
+    image: evidence-orchestrator:latest
     container_name: evidence_worker
-    command: celery -A app.worker.celery_app worker --loglevel=info --pool=solo
+    command: celery -A app.worker.celery_app worker --loglevel=info --pool=threads --concurrency=3
     volumes:
       - .:/app
       - ./storage:/app/storage
-      - whisper_cache:/root/.cache/huggingface
     environment:
       PYTHONPATH: "/app"
       DATABASE_URL: "postgresql+asyncpg://evidence_user:evidence_pass@postgres:5432/evidence_db"
@@ -117,15 +122,22 @@ services:
       NEO4J_URI: "bolt://neo4j:7687"
       NEO4J_USER: "neo4j"
       NEO4J_PASSWORD: "evidence_pass"
-      # Points to native macOS Ollama running on host (uses GPU)
+      # Points to native Windows/macOS Ollama running on host (uses GPU)
       OLLAMA_BASE_URL: "http://host.docker.internal:11434"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-mistral}"
-      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-embeddinggemma-2}"
+      COMPUTE_MODE: "${COMPUTE_MODE:-colab}"
+      COLAB_URL: "${COLAB_URL:-}"
+      COLAB_AUTH_TOKEN: "${COLAB_AUTH_TOKEN:-}"
+      COLAB_OLLAMA_MODEL: "${COLAB_OLLAMA_MODEL:-gemma4:26b}"
+      COLAB_FALLBACK_TO_LOCAL: "${COLAB_FALLBACK_TO_LOCAL:-true}"
       MAX_EXTRACT_ENTITIES: "${MAX_EXTRACT_ENTITIES:-15}"
       MAX_EXTRACT_CLAIMS: "${MAX_EXTRACT_CLAIMS:-15}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      api:
+        condition: service_started
       postgres:
         condition: service_healthy
       redis:
@@ -148,6 +160,5 @@ services:
 
 volumes:
   pgdata:
-  whisper_cache:
   neo4jdata:
   neo4jlogs:

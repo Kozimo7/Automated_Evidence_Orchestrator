@@ -62,14 +62,21 @@ class Settings(BaseSettings):
     # ── Ollama (Local LLM) ────────────────────────────────────────
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "mistral"
-    OLLAMA_EMBEDDING_MODEL: str = "nomic-embed-text"
+    OLLAMA_EMBEDDING_MODEL: str = "embeddinggemma-2"
     
     # ── Extraction Limits ─────────────────────────────────────────
     MAX_EXTRACT_ENTITIES: int = 15
     MAX_EXTRACT_CLAIMS: int = 15
 
     # ── Vector Search ─────────────────────────────────────────────
-    VECTOR_INDEX_DIMENSION: int = 768   # nomic-embed-text output dim
+    VECTOR_INDEX_DIMENSION: int = 768   # embeddinggemma-2 / nomic-embed-text output dim
+
+    # ── Compute Mode (Colab GPU by default, auto-fallback to local) ──
+    COMPUTE_MODE: str = "colab"                 # "colab" or "local"
+    COLAB_URL: str = ""                         # e.g. https://xxxx.trycloudflare.com
+    COLAB_AUTH_TOKEN: str = ""                  # Bearer token printed by Colab notebook
+    COLAB_OLLAMA_MODEL: str = "gemma4:26b"      # MoE LLM pulled on Colab L4/A100
+    COLAB_FALLBACK_TO_LOCAL: bool = True        # Fall back to local CPU/Ollama if unreachable
 
     @property
     def database_url_sync(self) -> str:

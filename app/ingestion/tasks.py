@@ -67,20 +67,30 @@ def process_file(self, evidence_id: str) -> dict:
                 tmp_path,
             )
             
-            self.update_state(state="PROGRESS", meta={"step": f"Extracting text from {evidence.file_type}...", "progress": 30})
+            from app.core.compute_settings import should_use_colab
+            use_colab = should_use_colab()
+            if evidence.file_type in ("audio", "video"):
+                parse_label = "Transcribing via Whisper large-v3-turbo (Colab GPU)..." if use_colab else f"Transcribing {evidence.file_type} locally..."
+            elif evidence.file_type in ("pdf", "photo"):
+                parse_label = f"Parsing {evidence.file_type} via Unstructured hi_res (Colab GPU)..." if use_colab else f"Parsing {evidence.file_type} locally..."
+            else:
+                parse_label = f"Parsing {evidence.file_type} locally (fast path)..."
+
+            self.update_state(state="PROGRESS", meta={"step": parse_label, "progress": 25})
 
             # ── Route to the correct processor ───────────────────
             processor = get_processor(evidence.file_type)
             result = processor.extract(tmp_path, evidence.source_mime_type)
-            
-            self.update_state(state="PROGRESS", meta={"step": "Building unified schema...", "progress": 50})
+
+            self.update_state(
+                state="PROGRESS",
+                meta={"step": f"Parsed {len(result.chunks)} chunk(s) — saving normalized JSON...", "progress": 75},
+            )
 
             # ── Build Unified Evidence Schema ────────────────────
             unified_schema = build_unified_schema(
                 evidence, result, file_size_bytes=len(raw_bytes),
             )
-            
-            self.update_state(state="PROGRESS", meta={"step": "Saving normalized data...", "progress": 80})
 
             # ── Upload processed JSON to storage ─────────────────
             json_bytes = json.dumps(

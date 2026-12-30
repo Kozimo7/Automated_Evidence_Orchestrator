@@ -144,25 +144,80 @@ async def upload_evidence(
     )
 
 
+def _resolve_file_progress(e: EvidenceFile, celery_app) -> dict:
+    """Compute live stage, 0-100 progress, and error string for a single evidence record."""
+    from celery.result import AsyncResult
+
+    if e.status == "COMPLETED":
+        return {"progress": 100, "stage": "Completed", "error": None}
+    if e.status == "PENDING":
+        return {"progress": 0, "stage": "Queued for processing...", "error": None}
+
+    eid = str(e.id)
+    graph_res = AsyncResult(f"graph_{eid}", app=celery_app)
+    process_res = AsyncResult(f"process_{eid}", app=celery_app)
+
+    if e.status == "FAILED":
+        err = None
+        for res in (graph_res, process_res):
+            if res.state == "FAILURE" and res.info:
+                err = str(res.info)[:240]
+                break
+        return {"progress": 0, "stage": "Failed", "error": err or "Processing failed (see worker logs)"}
+
+    step = "Processing file..."
+    progress = 5
+    if graph_res.state == "PROGRESS":
+        info = graph_res.info or {}
+        step = info.get("step", "Analyzing Knowledge Graph...")
+        progress = 50 + int(info.get("progress", 0) * 0.5)
+    elif process_res.state == "PROGRESS":
+        info = process_res.info or {}
+        step = info.get("step", "Ingesting document...")
+        progress = int(info.get("progress", 10) * 0.5)
+    elif graph_res.state == "PENDING" and process_res.state == "SUCCESS":
+        step = "Queued for Graph Extraction..."
+        progress = 50
+    elif graph_res.state in ("STARTED", "PENDING") and e.normalised_json:
+        step = "Starting Graph Extraction..."
+        progress = 50
+    elif graph_res.state == "SUCCESS":
+        step = "Finalizing..."
+        progress = 100
+
+    return {"progress": min(max(progress, 0), 100), "stage": step, "error": None}
+
+
+def _to_evidence_out(e: EvidenceFile, celery_app) -> EvidenceFileOut:
+    out = EvidenceFileOut.model_validate(e)
+    prog = _resolve_file_progress(e, celery_app)
+    out.progress = prog["progress"]
+    out.stage = prog["stage"]
+    out.error = prog["error"]
+    return out
+
+
 # ── List all endpoint ───────────────────────────────────────────
 @router.get(
     "/",
     response_model=list[EvidenceFileOut],
     summary="List all evidence files",
-    description="Retrieve all ingested evidence files, with optional filtering.",
+    description="Retrieve all ingested evidence files, with live per-file progress and optional filtering.",
 )
 async def list_evidence(
     status: str | None = Query(None, description="Filter by status (PENDING, PROCESSING, COMPLETED, FAILED)"),
     file_type: str | None = Query(None, description="Filter by file type (pdf, audio, video, photo, etc.)"),
     db: AsyncSession = Depends(get_db),
 ) -> list[EvidenceFileOut]:
+    from app.worker.celery_app import celery_app
+
     query = select(EvidenceFile).order_by(EvidenceFile.uploaded_at.desc())
     if status:
         query = query.where(EvidenceFile.status == status.upper())
     if file_type:
         query = query.where(EvidenceFile.file_type == file_type.lower())
     result = await db.execute(query)
-    return [EvidenceFileOut.model_validate(e) for e in result.scalars().all()]
+    return [_to_evidence_out(e, celery_app) for e in result.scalars().all()]
 
 
 # ── Stats endpoint ─────────────────────────────────────────────
@@ -207,48 +262,16 @@ async def get_worker_status(
         select(EvidenceFile).where(EvidenceFile.status == "PROCESSING").order_by(EvidenceFile.uploaded_at.desc())
     )
     from app.worker.celery_app import celery_app
-    from celery.result import AsyncResult
 
     active_tasks = []
     for e in active_result.scalars().all():
-        eid = str(e.id)
-        # Try fetching graph task state first (since it's the second phase)
-        graph_res = AsyncResult(f"graph_{eid}", app=celery_app)
-        process_res = AsyncResult(f"process_{eid}", app=celery_app)
-        
-        step = "Processing file..."
-        progress = 5
-        
-        if graph_res.state == "PROGRESS":
-            info = graph_res.info or {}
-            step = info.get("step", "Analyzing Knowledge Graph...")
-            progress = info.get("progress", 50)
-        elif process_res.state == "PROGRESS":
-            info = process_res.info or {}
-            step = info.get("step", "Ingesting document...")
-            progress = info.get("progress", 10)
-            # Scale process progress to 0-50% since it's phase 1
-            progress = int(progress * 0.5)
-        elif graph_res.state == "PENDING" and process_res.state == "SUCCESS":
-            step = "Queued for Graph Extraction..."
-            progress = 50
-        elif graph_res.state in ("STARTED", "PENDING"):
-            step = "Starting Graph Extraction..."
-            progress = 50
-        elif graph_res.state == "SUCCESS":
-            step = "Finalizing..."
-            progress = 100
-            
-        # Scale graph progress to 50-100%
-        if graph_res.state == "PROGRESS":
-            progress = 50 + int(progress * 0.5)
-
+        prog = _resolve_file_progress(e, celery_app)
         active_tasks.append({
-            "id": eid,
+            "id": str(e.id),
             "file": e.file_name,
             "type": e.file_type,
-            "stage": step,
-            "progress": progress
+            "stage": prog["stage"],
+            "progress": prog["progress"],
         })
     
     # 2. Completed Today
@@ -315,19 +338,92 @@ async def clear_worker_logs() -> dict:
     "/{evidence_id}",
     response_model=EvidenceFileOut,
     summary="Get evidence status",
-    description="Retrieve metadata and current processing status for an ingested file.",
+    description="Retrieve metadata and live processing status/progress for an ingested file.",
 )
 async def get_evidence_status(
     evidence_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> EvidenceFileOut:
+    from app.worker.celery_app import celery_app
+
     result = await db.execute(
         select(EvidenceFile).where(EvidenceFile.id == evidence_id)
     )
     evidence = result.scalars().first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence file not found.")
-    return EvidenceFileOut.model_validate(evidence)
+    return _to_evidence_out(evidence, celery_app)
+
+
+@router.get(
+    "/{evidence_id}/progress",
+    summary="Get live progress for a single file",
+    description="Returns status, stage, 0-100 progress percentage, and error detail for one file.",
+)
+async def get_evidence_progress(
+    evidence_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.worker.celery_app import celery_app
+
+    result = await db.execute(
+        select(EvidenceFile).where(EvidenceFile.id == evidence_id)
+    )
+    evidence = result.scalars().first()
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Evidence file not found.")
+    prog = _resolve_file_progress(evidence, celery_app)
+    return {
+        "id": str(evidence.id),
+        "file_name": evidence.file_name,
+        "file_type": evidence.file_type,
+        "status": evidence.status,
+        **prog,
+    }
+
+
+@router.post(
+    "/{evidence_id}/retry",
+    summary="Retry processing a failed or stuck evidence file",
+    description="Resets status and re-enqueues Stage 1 (or Stage 2 if already parsed).",
+)
+async def retry_evidence(
+    evidence_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(EvidenceFile).where(EvidenceFile.id == evidence_id)
+    )
+    evidence = result.scalars().first()
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Evidence file not found.")
+    if evidence.status in ("PROCESSING", "COMPLETED"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot retry evidence with status '{evidence.status}'. Only FAILED or PENDING files can be retried.",
+        )
+
+    eid = str(evidence.id)
+    from celery.result import AsyncResult  # noqa: PLC0415
+    from app.worker.celery_app import celery_app  # noqa: PLC0415
+
+    for tid in (f"process_{eid}", f"graph_{eid}"):
+        try:
+            AsyncResult(tid, app=celery_app).forget()
+        except Exception:
+            pass
+
+    if evidence.normalised_json:
+        evidence.status = "PROCESSING"
+        await db.commit()
+        from app.orchestration.tasks import ingest_to_graph  # noqa: PLC0415
+        ingest_to_graph.apply_async(args=[eid], task_id=f"graph_{eid}", priority=9)
+        return {"status": "PROCESSING", "stage": "graph", "id": eid}
+
+    evidence.status = "PENDING"
+    await db.commit()
+    process_file.apply_async(args=[eid], task_id=f"process_{eid}", priority=0)
+    return {"status": "PENDING", "stage": "ingest", "id": eid}
 
 
 # ── Get normalised JSON endpoint ─────────────────────────────

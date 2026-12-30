@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { listEvidence, nukeSystem } from '../api/client';
+import { listEvidence, nukeSystem, retryEvidence } from '../api/client';
 import './Files.css';
 
 const FILE_TYPE_ICONS = {
@@ -9,6 +9,30 @@ const FILE_TYPE_ICONS = {
   document: '📝', spreadsheet: '📊', text: '📃', email: '✉️',
   unknown: '📎',
 };
+
+const PIPELINE_STEPS = [
+  { key: 'parse', label: 'Parse', min: 1, done: 50 },
+  { key: 'llm', label: 'LLM', min: 51, done: 85 },
+  { key: 'embed', label: 'Embed', min: 86, done: 94 },
+  { key: 'graph', label: 'Neo4j', min: 95, done: 100 },
+];
+
+function PipelineSteps({ progress = 0 }) {
+  return (
+    <div className="flex items-center gap-4" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+      {PIPELINE_STEPS.map((s, i) => {
+        const isDone = progress >= s.done;
+        const isActive = !isDone && progress >= s.min;
+        const color = isDone ? 'var(--status-completed)' : isActive ? 'var(--accent-cyan)' : 'var(--text-muted)';
+        return (
+          <span key={s.key} className="text-xs font-mono" style={{ color, opacity: isDone || isActive ? 1 : 0.45 }}>
+            {isDone ? '✓' : isActive ? '●' : '○'} {s.label}{i < PIPELINE_STEPS.length - 1 ? ' →' : ''}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function Files() {
   const navigate = useNavigate();
@@ -25,7 +49,7 @@ export default function Files() {
 
   useEffect(() => {
     loadFiles();
-    const interval = setInterval(loadFiles, 5000);
+    const interval = setInterval(loadFiles, 3000);
     return () => clearInterval(interval);
   }, [filterStatus, filterType]);
 
@@ -195,7 +219,57 @@ export default function Files() {
                 <div className="file-card-meta">
                   <span className="type-tag">{file.file_type}</span>
                   <StatusBadge status={file.status} />
+                  {(file.status === 'PROCESSING' || file.status === 'PENDING') && typeof file.progress === 'number' && (
+                    <span className="font-mono text-xs" style={{ color: 'var(--accent-cyan)', marginLeft: 'auto' }}>
+                      {file.progress}%
+                    </span>
+                  )}
                 </div>
+                {(file.status === 'PROCESSING' || file.status === 'PENDING') && (
+                  <div style={{ marginTop: 8 }}>
+                    <div style={{ height: 6, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.max(file.progress ?? 5, 5)}%`,
+                          height: '100%',
+                          background: 'var(--accent-cyan)',
+                          transition: 'width 0.3s ease',
+                        }}
+                      />
+                    </div>
+                    <div className="text-xs text-muted truncate" style={{ marginTop: 4 }} title={file.stage || ''}>
+                      {file.stage || 'Processing...'}
+                    </div>
+                    <PipelineSteps progress={file.progress ?? 0} />
+                  </div>
+                )}
+                {file.status === 'FAILED' && (
+                  <div className="flex items-center justify-between gap-8" style={{ marginTop: 6 }}>
+                    <div
+                      className="text-xs truncate"
+                      style={{ color: 'var(--status-failed)' }}
+                      title={file.error || 'Processing failed'}
+                    >
+                      {file.error || 'Processing failed'}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 8px', fontSize: '0.75rem', flexShrink: 0 }}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        try {
+                          await retryEvidence(file.id);
+                          loadFiles();
+                        } catch (err) {
+                          alert('Retry failed: ' + err.message);
+                        }
+                      }}
+                    >
+                      ↻ Retry
+                    </button>
+                  </div>
+                )}
                 <div className="file-card-hash text-mono text-xs text-muted">
                   SHA-256: {file.file_hash.slice(0, 20)}…
                 </div>
