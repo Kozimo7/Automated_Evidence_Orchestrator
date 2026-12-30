@@ -1,73 +1,74 @@
 .dropzone {
-  border: 2px dashed var(--border-default);
-  border-radius: var(--radius-xl);
-  padding: 48px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--bg-canvas);
+  border: 1.5px dashed var(--border-default);
+  border-radius: var(--radius-xs);
   cursor: pointer;
-  transition: all var(--transition-default);
-  text-align: center;
-  background: var(--bg-card);
-  position: relative;
-  overflow: hidden;
-}
-
-.dropzone::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--accent-gradient);
-  opacity: 0;
-  transition: opacity var(--transition-default);
-  pointer-events: none;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+  flex-wrap: wrap;
 }
 
 .dropzone:hover {
-  border-color: var(--accent-cyan);
-  box-shadow: var(--shadow-glow-cyan);
-}
-
-.dropzone:hover::before {
-  opacity: 0.03;
+  border-color: var(--platform-blue);
+  background: var(--platform-blue-tint);
 }
 
 .dropzone-active {
-  border-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.05);
-  box-shadow: var(--shadow-glow-cyan);
-  transform: scale(1.01);
-}
-
-.dropzone-active::before {
-  opacity: 0.06;
+  border-color: var(--signal-red);
+  border-style: solid;
+  background: var(--signal-red-tint);
 }
 
 .dropzone-uploading {
-  pointer-events: none;
-  opacity: 0.8;
+  cursor: wait;
+  opacity: 0.78;
 }
 
-.dropzone-content {
-  position: relative;
-  z-index: 1;
+.dropzone-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.dropzone-icon-box {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+.dropzone-active .dropzone-icon-box {
+  background: var(--signal-red);
+  border-color: var(--signal-red);
+  color: var(--ink-inverse);
+}
+
+.dropzone-copy {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.dropzone-icon {
-  font-size: 2.5rem;
-  color: var(--accent-cyan);
-  margin-bottom: 4px;
-  line-height: 1;
+  gap: 3px;
+  min-width: 0;
 }
 
 .dropzone-title {
-  font-size: 1.05rem;
+  font-size: 0.94rem;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--ink-primary);
 }
 
-.dropzone-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
+.dropzone-sub {
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
 }

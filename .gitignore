@@ -33,3 +33,6 @@ upload test
 
 # ── Local Colab notebook with secrets (never commit) ──
 *.local.ipynb
+
+# ── Local design tool cache & review screenshots ──
+.impeccable/

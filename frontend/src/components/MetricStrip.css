@@ -1,0 +1,117 @@
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(var(--metric-cols, 4), minmax(0, 1fr));
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  margin-bottom: 24px;
+}
+
+.metric-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  border-right: 1px solid var(--border-default);
+  min-width: 0;
+}
+
+.metric-cell:last-child {
+  border-right: none;
+}
+
+.metric-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-secondary);
+}
+
+.metric-note {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.metric-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-primary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.metric-tone-green {
+  color: var(--track-green);
+}
+
+.metric-tone-blue {
+  color: var(--platform-blue);
+}
+
+.metric-tone-amber {
+  color: var(--caution-amber);
+}
+
+.metric-tone-red {
+  color: var(--signal-red);
+}
+
+@media (max-width: 1080px) {
+  .metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric-cell {
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .metric-cell:nth-child(2n) {
+    border-right: none;
+  }
+
+  .metric-cell:nth-last-child(-n + 2) {
+    border-bottom: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .metric-strip {
+    grid-template-columns: 1fr;
+    margin-bottom: 16px;
+  }
+
+  .metric-cell {
+    padding: 11px 14px;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .metric-cell:nth-child(2n) {
+    border-right: none;
+  }
+
+  .metric-cell:nth-last-child(-n + 2) {
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .metric-cell:last-child {
+    border-bottom: none;
+  }
+
+  .metric-value {
+    font-size: 1.35rem;
+    text-align: right;
+  }
+}

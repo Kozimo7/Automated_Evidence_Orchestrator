@@ -1,62 +1,128 @@
-.files-toolbar {
+.vault-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
   flex-wrap: wrap;
 }
 
-.files-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+.vault-search-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 200px;
 }
 
-.file-card {
-  cursor: pointer;
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
+.vault-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-muted);
+  display: inline-flex;
+  pointer-events: none;
 }
 
-.file-card:hover {
-  border-color: var(--accent-cyan);
-  box-shadow: var(--shadow-glow-cyan);
-  transform: translateY(-2px);
+.vault-search-input {
+  padding-left: 34px;
 }
 
-.file-card-icon {
-  font-size: 2rem;
-  width: 52px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-hover);
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-}
-
-.file-card-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.file-card-name {
-  font-weight: 600;
-  font-size: 0.95rem;
-  margin-bottom: 8px;
-  color: var(--text-primary);
-}
-
-.file-card-meta {
+.vault-filters-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  flex-wrap: wrap;
 }
 
-.file-card-hash {
-  margin-top: 4px;
+.vault-select {
+  width: auto;
+  min-width: 142px;
+}
+
+.vault-count {
+  margin-left: auto;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.vault-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+  max-width: 340px;
+}
+
+.vault-type-icon {
+  color: var(--ink-secondary);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.vault-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.vault-card {
+  padding: 16px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.vault-card:hover {
+  border-color: var(--platform-blue);
+  background: var(--bg-subtle);
+}
+
+.vault-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vault-card-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.vault-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.vault-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.vault-error-note {
+  font-size: 0.74rem;
+  color: var(--signal-red);
+  max-width: 240px;
+}
+
+.vault-card-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--signal-red-tint);
+  border: 1px solid var(--signal-red-border);
 }

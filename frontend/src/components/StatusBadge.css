@@ -2,53 +2,44 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  padding: 2px 8px;
+  font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid;
+  border-radius: var(--radius-xs);
   white-space: nowrap;
 }
 
-.status-badge-dot {
+.status-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
 }
 
-.badge-pending {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--status-pending);
-}
-.badge-pending .status-badge-dot {
-  background: var(--status-pending);
-  box-shadow: 0 0 4px var(--status-pending);
+.status-completed {
+  color: var(--track-green);
+  background: var(--track-green-tint);
+  border-color: var(--track-green-border);
 }
 
-.badge-processing {
-  background: rgba(59, 130, 246, 0.12);
-  color: var(--status-processing);
-}
-.badge-processing .status-badge-dot {
-  background: var(--status-processing);
-  box-shadow: 0 0 4px var(--status-processing);
-  animation: pulse 1.5s ease-in-out infinite;
+.status-processing {
+  color: var(--platform-blue);
+  background: var(--platform-blue-tint);
+  border-color: var(--platform-blue-border);
 }
 
-.badge-completed {
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--status-completed);
-}
-.badge-completed .status-badge-dot {
-  background: var(--status-completed);
-  box-shadow: 0 0 4px var(--status-completed);
+.status-pending {
+  color: var(--caution-amber);
+  background: var(--caution-amber-tint);
+  border-color: var(--caution-amber-border);
 }
 
-.badge-failed {
-  background: rgba(239, 68, 68, 0.12);
-  color: var(--status-failed);
-}
-.badge-failed .status-badge-dot {
-  background: var(--status-failed);
-  box-shadow: 0 0 4px var(--status-failed);
+.status-failed {
+  color: var(--signal-red);
+  background: var(--signal-red-tint);
+  border-color: var(--signal-red-border);
 }
