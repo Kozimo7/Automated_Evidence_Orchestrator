@@ -27,3 +27,9 @@ Thumbs.db
 
 # ── Logs ──
 storage
+
+upload test
+
+
+# ── Local Colab notebook with secrets (never commit) ──
+*.local.ipynb

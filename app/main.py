@@ -19,7 +19,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
+from app.core.compute_settings import (
+    build_colab_headers,
+    get_compute_settings,
+    mask_compute_settings,
+    normalize_url,
+    resolve_ollama_target,
+    save_compute_settings,
+    should_use_colab,
+)
 from app.core.config import get_settings
 from app.core.database import async_engine
 from app.orchestration.graph_db import bootstrap_schema, close_driver
@@ -144,18 +154,62 @@ async def service_health():
     except Exception as exc:
         results["Celery Worker"] = {"status": "unhealthy", "detail": str(exc)[:120]}
 
-    # ── Ollama (LLM) ───────────────────────────────────────────
+    # ── Ollama (LLM) & Colab GPU Tunnel ─────────────────────────
+    compute_cfg = get_compute_settings()
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+        ollama_url, _ollama_model, _embed_model, ollama_headers, use_colab = resolve_ollama_target()
+        async with httpx.AsyncClient(timeout=8) as client:
+            resp = await client.get(f"{ollama_url}/api/tags", headers=ollama_headers)
             if resp.status_code == 200:
                 models = [m["name"] for m in resp.json().get("models", [])]
-                results["Ollama"] = {"status": "healthy", "detail": f"{len(models)} model(s) loaded"}
+                if use_colab:
+                    mode_label = "Colab GPU"
+                elif compute_cfg["compute_mode"] == "colab" and not compute_cfg["colab_url"]:
+                    mode_label = "Local fallback (no Colab URL set)"
+                else:
+                    mode_label = "Local"
+                results["Ollama"] = {"status": "healthy", "detail": f"{mode_label} • {len(models)} model(s) loaded"}
             else:
                 results["Ollama"] = {"status": "unhealthy", "detail": f"HTTP {resp.status_code}"}
     except Exception as exc:
         results["Ollama"] = {"status": "unhealthy", "detail": str(exc)[:120]}
+
+    # ── Colab GPU Tunnel ────────────────────────────────────────
+    try:
+        import httpx
+        if not compute_cfg["colab_url"]:
+            results["Colab GPU"] = {
+                "status": "healthy" if compute_cfg["compute_mode"] == "local" else "unhealthy",
+                "detail": "Local mode active" if compute_cfg["compute_mode"] == "local" else "No COLAB_URL configured",
+            }
+        else:
+            headers = build_colab_headers(compute_cfg["colab_auth_token"])
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.get(f"{compute_cfg['colab_url']}/health", headers=headers)
+                if r.status_code == 200:
+                    d = r.json()
+                    gpu = d.get("gpu", "GPU")
+                    parser = d.get("document_parser", "whisper-only")
+                    results["Colab GPU"] = {
+                        "status": "healthy",
+                        "detail": f"{gpu} • Whisper: {d.get('whisper_model', '?')} • {parser}",
+                    }
+                else:
+                    results["Colab GPU"] = {"status": "unhealthy", "detail": f"HTTP {r.status_code}"}
+    except Exception as exc:
+        results["Colab GPU"] = {"status": "unhealthy", "detail": str(exc)[:120]}
+
+    # ── Storage Backend ─────────────────────────────────────────
+    try:
+        import os
+        if settings.STORAGE_BACKEND.lower() == "local":
+            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+            results["Storage"] = {"status": "healthy", "detail": f"Local ({settings.UPLOAD_DIR})"}
+        else:
+            results["Storage"] = {"status": "healthy", "detail": f"S3 ({settings.S3_BUCKET_NAME})"}
+    except Exception as exc:
+        results["Storage"] = {"status": "unhealthy", "detail": str(exc)[:120]}
 
     return {"services": results}
 
@@ -304,8 +358,9 @@ async def system_info():
     # ── 4. Ollama Models ────────────────────────────────────────
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+        ollama_url, _ollama_model, _embed_model, ollama_headers, _use_colab = resolve_ollama_target()
+        async with httpx.AsyncClient(timeout=8) as client:
+            resp = await client.get(f"{ollama_url}/api/tags", headers=ollama_headers)
             if resp.status_code == 200:
                 models = resp.json().get("models", [])
                 info["ollama_models"] = [
@@ -346,3 +401,98 @@ async def system_info():
         info["graph"] = {"error": str(exc)[:120]}
 
     return info
+
+
+# ── Compute Mode (Local CPU vs Colab GPU) ────────────────────────────────────
+
+class ComputeSettingsUpdate(BaseModel):
+    compute_mode: str | None = None
+    colab_url: str | None = None
+    colab_auth_token: str | None = None
+    colab_ollama_model: str | None = None
+    fallback_to_local: bool | None = None
+    clear_auth_token: bool = False
+
+
+class ComputeTestRequest(BaseModel):
+    colab_url: str | None = None
+    colab_auth_token: str | None = None
+
+
+@app.get("/api/v1/admin/compute-settings", tags=["System"])
+async def get_admin_compute_settings():
+    """Return dynamic compute settings (auth token is masked)."""
+    return mask_compute_settings(get_compute_settings())
+
+
+def _validate_http_url(url: str) -> bool:
+    """Return True when url is a valid http:// or https:// URL with a hostname."""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+@app.put("/api/v1/admin/compute-settings", tags=["System"])
+async def update_admin_compute_settings(payload: ComputeSettingsUpdate):
+    """Save dynamic compute settings to Redis (takes effect immediately, no restart)."""
+    if payload.colab_url is not None:
+        cleaned_url = normalize_url(payload.colab_url)
+        if cleaned_url and not _validate_http_url(cleaned_url):
+            from fastapi import HTTPException
+
+            raise HTTPException(
+                status_code=422,
+                detail="colab_url must be a valid http:// or https:// URL.",
+            )
+    updated = save_compute_settings(payload.model_dump(exclude_unset=True))
+    return mask_compute_settings(updated)
+
+
+@app.post("/api/v1/admin/compute-settings/test", tags=["System"])
+async def test_colab_connection(payload: ComputeTestRequest | None = None):
+    """Test connectivity to the unified Colab GPU tunnel (/health and /api/tags)."""
+    import httpx
+
+    stored = get_compute_settings()
+    url = normalize_url(payload.colab_url if payload and payload.colab_url is not None else stored["colab_url"])
+    if not url:
+        return {"ok": False, "error": "Colab Tunnel URL is empty."}
+    if not _validate_http_url(url):
+        return {"ok": False, "error": "Colab Tunnel URL must be a valid http:// or https:// URL."}
+
+    # Only reuse the stored auth token when testing the already-saved URL (prevent token exfiltration)
+    if payload and payload.colab_auth_token:
+        token = payload.colab_auth_token.strip()
+    elif url == stored["colab_url"]:
+        token = stored["colab_auth_token"]
+    else:
+        token = ""
+
+    headers = build_colab_headers(token)
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            health_resp = await client.get(f"{url}/health", headers=headers)
+            if health_resp.status_code == 401:
+                return {"ok": False, "error": "Unauthorized (401) — check your Auth Token."}
+            health_resp.raise_for_status()
+            health_data = health_resp.json()
+
+            ollama_models: list[str] = []
+            try:
+                tags_resp = await client.get(f"{url}/api/tags", headers=headers)
+                if tags_resp.status_code == 200:
+                    ollama_models = [m.get("name", "") for m in tags_resp.json().get("models", []) if m.get("name")]
+            except Exception:
+                pass
+
+            return {
+                "ok": True,
+                "url": url,
+                "gpu": health_data.get("gpu", "unknown"),
+                "whisper_model": health_data.get("whisper_model", "unknown"),
+                "ollama_status": health_data.get("ollama", "unknown"),
+                "ollama_models": ollama_models,
+            }
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)[:200]}

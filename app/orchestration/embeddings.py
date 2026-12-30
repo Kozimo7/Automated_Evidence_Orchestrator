@@ -2,73 +2,66 @@
 Embedding Service
 ==================
 
-Generates vector embeddings for text using the local Ollama /api/embed endpoint.
-
-Used during ingestion to store chunk embeddings in Neo4j and at query time to
-embed the journalist's natural-language query for vector similarity search.
-
-The embedding model (default: nomic-embed-text) runs entirely locally via
-Ollama — no external API calls.
+Generates vector embeddings using Ollama's /api/embed endpoint (Colab GPU or local fallback).
+Supports single-request batching via get_embeddings_batch() to cut HTTP roundtrips.
 """
 
 import logging
 
 import httpx
 
+from app.core.compute_settings import get_compute_settings, resolve_ollama_target
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def get_embedding(text: str) -> list[float]:
-    """Generate a vector embedding for the given text.
+def _request_embeddings(base_url: str, model: str, inputs: list[str], headers: dict[str, str]) -> list[list[float]]:
+    resp = httpx.post(
+        f"{base_url}/api/embed",
+        json={"model": model, "input": inputs},
+        headers=headers,
+        timeout=300.0,
+    )
+    resp.raise_for_status()
+    embeddings = resp.json().get("embeddings")
+    if not embeddings or len(embeddings) != len(inputs):
+        raise RuntimeError(f"Ollama returned unexpected embeddings count for model '{model}'")
+    return embeddings
 
-    Args:
-        text: The text to embed.  Truncated internally to 8 000 chars
-              to stay within model context limits.
 
-    Returns:
-        List of floats representing the embedding vector.
+def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
+    """Generate vector embeddings for multiple texts in a single Ollama /api/embed request."""
+    if not texts:
+        return []
 
-    Raises:
-        RuntimeError: If the Ollama request fails or returns no embedding.
-    """
-    if not text or not text.strip():
-        raise ValueError("Cannot embed empty text.")
-
-    truncated = text[:8000]
-
-    payload = {
-        "model": settings.OLLAMA_EMBEDDING_MODEL,
-        "input": truncated,
-    }
+    truncated = [t[:8000] for t in texts]
+    base_url, _llm_model, embed_model, headers, use_colab = resolve_ollama_target()
 
     try:
-        resp = httpx.post(
-            f"{settings.OLLAMA_BASE_URL}/api/embed",
-            json=payload,
-            timeout=300.0,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-        # Ollama /api/embed returns {"embeddings": [[...], ...]}
-        embeddings = data.get("embeddings")
-        if not embeddings or not embeddings[0]:
-            raise RuntimeError(
-                f"Ollama returned empty embeddings for model "
-                f"'{settings.OLLAMA_EMBEDDING_MODEL}'"
-            )
-
-        vector = embeddings[0]
-        logger.debug(
-            "Generated embedding (dim=%d) with model %s",
-            len(vector),
-            settings.OLLAMA_EMBEDDING_MODEL,
-        )
-        return vector
-
-    except httpx.HTTPError as exc:
-        logger.error("Ollama embedding request failed: %s", exc)
+        vectors = _request_embeddings(base_url, embed_model, truncated, headers)
+        logger.debug("Batch-embedded %d text(s) with %s via %s", len(vectors), embed_model, "colab" if use_colab else "local")
+        return vectors
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        if use_colab and get_compute_settings().get("fallback_to_local", True):
+            logger.warning("Colab Ollama batch embed failed (%s) — falling back to local Ollama.", exc)
+            try:
+                return _request_embeddings(
+                    settings.OLLAMA_BASE_URL.rstrip("/"),
+                    settings.OLLAMA_EMBEDDING_MODEL,
+                    truncated,
+                    {},
+                )
+            except (httpx.HTTPError, ValueError, RuntimeError) as fallback_exc:
+                logger.error("Local Ollama batch embedding fallback failed: %s", fallback_exc)
+                raise RuntimeError(f"Embedding generation failed: {fallback_exc}") from fallback_exc
+        logger.error("Ollama batch embedding request failed: %s", exc)
         raise RuntimeError(f"Embedding generation failed: {exc}") from exc
+
+
+def get_embedding(text: str) -> list[float]:
+    """Generate a single vector embedding (used at query time)."""
+    if not text or not text.strip():
+        raise ValueError("Cannot embed empty text.")
+    return get_embeddings_batch([text])[0]

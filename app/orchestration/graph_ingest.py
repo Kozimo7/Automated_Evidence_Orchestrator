@@ -20,10 +20,12 @@ ingestion pipeline marks a file as COMPLETED.
 
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 
-from app.orchestration.embeddings import get_embedding
-from app.orchestration.extractor import extract_claims, extract_triples
+from app.core.compute_settings import resolve_ollama_target
+from app.orchestration.embeddings import get_embeddings_batch
+from app.orchestration.extractor import extract_triples_and_claims
 from app.orchestration.graph_db import get_session
 from app.orchestration.trust_scorer import compute_trust_score
 
@@ -249,27 +251,53 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
 
     logger.info("Ingesting document %s (source_type=%s) into Neo4j", doc_id, source_type)
 
-    # ── Collect all text chunks ───────────────────────────────────────────────
+    # ── Collect text chunks (use pre-built chunks; only fall back to content if none) ──
     chunks: list[str] = []
-    if unified_json.get("content"):
-        chunks.append(unified_json["content"][:4000])
     for chunk in unified_json.get("chunks", []):
         if isinstance(chunk, dict):
-            chunks.append(chunk.get("text", "")[:2000])
+            chunks.append(chunk.get("text", "")[:3000])
         elif isinstance(chunk, str):
-            chunks.append(chunk[:2000])
+            chunks.append(chunk[:3000])
+    if not chunks and unified_json.get("content"):
+        chunks.append(unified_json["content"][:4000])
 
     # Cap at MAX_CHUNKS to prevent very long processing times
     chunks = chunks[:MAX_CHUNKS]
 
-    # ── Extract triples and claims from all chunks ────────────────────────────
-    if progress_callback:
-        progress_callback(step="Extracting Entities and Claims (LLM)...", progress=30)
+    # ── Extract triples and claims in parallel (2 chunks at a time) ──────────
+    _url, active_llm, active_embed, _hdrs, _use_colab = resolve_ollama_target()
     all_triples = []
     all_claims = []
-    for chunk_text in chunks:
-        all_triples.extend(extract_triples(chunk_text))
-        all_claims.extend(extract_claims(chunk_text))
+    non_empty_chunks = [c for c in chunks if c and c.strip()]
+    total_chunks = max(len(non_empty_chunks), 1)
+
+    if progress_callback:
+        progress_callback(step=f"LLM extraction 0/{total_chunks} ({active_llm})...", progress=5)
+
+    completed_chunks = 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(extract_triples_and_claims, chunk_text) for chunk_text in non_empty_chunks]
+        for fut in as_completed(futures):
+            triples, claims = fut.result()
+            all_triples.extend(triples)
+            all_claims.extend(claims)
+            completed_chunks += 1
+            if progress_callback:
+                pct = 5 + int((completed_chunks / total_chunks) * 65)
+                progress_callback(
+                    step=f"LLM extraction {completed_chunks}/{total_chunks} ({active_llm})...",
+                    progress=pct,
+                )
+
+    # ── Batch-embed all chunks in 1 single HTTP call ──────────────────────────
+    if progress_callback:
+        progress_callback(step=f"Embedding {len(non_empty_chunks)} chunk(s) ({active_embed})...", progress=78)
+    chunk_embeddings: list[list[float]] = []
+    if non_empty_chunks:
+        try:
+            chunk_embeddings = get_embeddings_batch(non_empty_chunks)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Batch embedding failed for %s — skipping embeddings: %s", doc_id, exc)
 
     # Collect all entity names seen in this doc for corroboration lookup
     entity_names = list({
@@ -281,37 +309,26 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
 
     stats = {"entities": 0, "mentions": 0, "relations": 0, "chunks": 0, "claims": 0}
 
-    with get_session() as session:
-        # Corroboration count before this doc is added
-        corroboration_count = _count_corroborating_docs(session, entity_names)
+    if progress_callback:
+        progress_callback(
+            step=f"Writing {len(entity_names)} entities & {len(all_claims)} claims to Neo4j...",
+            progress=90,
+        )
 
-        # Compute initial trust score (no conflict info yet — defaults to no conflict)
+    with get_session() as session:
+        corroboration_count = _count_corroborating_docs(session, entity_names)
         trust_score = compute_trust_score(
             source_type=source_type,
             document_date=pub_date,
             corroboration_count=corroboration_count,
             has_conflict=False,
-            investigation_date=None,   # defaults to today
+            investigation_date=None,
         )
-
-        # Write the Document node
         _upsert_document(session, unified_json, source_type, trust_score)
 
-        # ── Write chunks with embeddings ──────────────────────────────────────
-        if progress_callback:
-            progress_callback(step="Generating Vector Embeddings...", progress=60)
-        for idx, chunk_text in enumerate(chunks):
-            if not chunk_text.strip():
-                continue
+        # ── Write chunks with batched embeddings ──────────────────────────────
+        for idx, (chunk_text, embedding) in enumerate(zip(non_empty_chunks, chunk_embeddings)):
             chunk_id = f"{doc_id}::chunk::{idx}"
-            try:
-                embedding = get_embedding(chunk_text)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "Embedding generation failed for chunk %d of %s — skipping: %s",
-                    idx, doc_id, exc,
-                )
-                continue
             _upsert_chunk(session, chunk_id, doc_id, chunk_text, embedding)
             stats["chunks"] += 1
 

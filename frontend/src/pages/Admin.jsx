@@ -1,6 +1,27 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getServiceHealth, getSystemSettings, getSystemInfo } from '../api/client';
+import {
+  getServiceHealth,
+  getSystemSettings,
+  getSystemInfo,
+  getComputeSettings,
+  updateComputeSettings,
+  testColabConnection,
+} from '../api/client';
 import './MockPage.css';
+
+const API_ENDPOINTS = [
+  { label: 'API Health', path: '/health', url: 'http://localhost:8000/health', probe: true },
+  { label: 'Service Health', path: '/health/services', url: 'http://localhost:8000/health/services', probe: true },
+  { label: 'System Settings', path: '/system/settings', url: 'http://localhost:8000/system/settings', probe: true },
+  { label: 'System Info', path: '/system/info', url: 'http://localhost:8000/system/info', probe: true },
+  { label: 'Compute Settings', path: '/api/v1/admin/compute-settings', url: 'http://localhost:8000/api/v1/admin/compute-settings', probe: true },
+  { label: 'Evidence List & Progress', path: '/api/v1/ingest/', url: 'http://localhost:8000/api/v1/ingest/', probe: true },
+  { label: 'Ingestion Stats', path: '/api/v1/ingest/stats', url: 'http://localhost:8000/api/v1/ingest/stats', probe: true },
+  { label: 'Worker Status & Logs', path: '/api/v1/ingest/worker-status', url: 'http://localhost:8000/api/v1/ingest/worker-status', probe: true },
+  { label: 'FastAPI Swagger Docs', path: '/docs', url: 'http://localhost:8000/docs', probe: false },
+  { label: 'Neo4j Browser', path: 'bolt://localhost:7687', url: 'http://localhost:7474', probe: false },
+  { label: 'Local Ollama API', path: ':11434/api/tags', url: 'http://localhost:11434/api/tags', probe: false },
+];
 
 export default function Admin() {
   const [services, setServices] = useState({});
@@ -8,6 +29,20 @@ export default function Admin() {
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [lastChecked, setLastChecked] = useState(null);
+  const [apiChecks, setApiChecks] = useState({});
+  const [checkingApis, setCheckingApis] = useState(false);
+
+  // Compute Mode (Colab GPU by default, auto-fallback to local CPU)
+  const [computeMode, setComputeMode] = useState('colab');
+  const [colabUrl, setColabUrl] = useState('');
+  const [colabToken, setColabToken] = useState('');
+  const [hasAuthToken, setHasAuthToken] = useState(false);
+  const [colabModel, setColabModel] = useState('gemma4:26b');
+  const [fallbackToLocal, setFallbackToLocal] = useState(true);
+  const [computeLoaded, setComputeLoaded] = useState(false);
+  const [savingCompute, setSavingCompute] = useState(false);
+  const [testingCompute, setTestingCompute] = useState(false);
+  const [computeMessage, setComputeMessage] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -27,11 +62,104 @@ export default function Admin() {
     }
   }, []);
 
+  const loadComputeSettings = useCallback(async () => {
+    try {
+      const cs = await getComputeSettings();
+      setComputeMode(cs.compute_mode || 'local');
+      setColabUrl(cs.colab_url || '');
+      setColabModel(cs.colab_ollama_model || 'gemma4:26b');
+      setFallbackToLocal(cs.fallback_to_local !== false);
+      setHasAuthToken(Boolean(cs.has_auth_token));
+      setComputeLoaded(true);
+    } catch (err) {
+      console.error('Failed to load compute settings:', err);
+    }
+  }, []);
+
+  const runApiChecks = useCallback(async () => {
+    setCheckingApis(true);
+    const probeTargets = API_ENDPOINTS.filter((ep) => ep.probe);
+    const entries = await Promise.all(
+      probeTargets.map(async (ep) => {
+        const start = performance.now();
+        try {
+          const res = await fetch(ep.url);
+          const ms = Math.round(performance.now() - start);
+          return [ep.path, { ok: res.ok, status: res.status, ms }];
+        } catch (err) {
+          const ms = Math.round(performance.now() - start);
+          return [ep.path, { ok: false, status: 'ERR', ms, error: err.message }];
+        }
+      })
+    );
+    setApiChecks(Object.fromEntries(entries));
+    setCheckingApis(false);
+  }, []);
+
   useEffect(() => {
     loadData();
+    loadComputeSettings();
+    runApiChecks();
     const interval = setInterval(loadData, 10000); // Poll every 10s
     return () => clearInterval(interval);
-  }, [loadData]);
+  }, [loadData, loadComputeSettings, runApiChecks]);
+
+  const handleSaveCompute = async (modeOverride, extraPayload = {}) => {
+    const targetMode = typeof modeOverride === 'string' ? modeOverride : computeMode;
+    setSavingCompute(true);
+    setComputeMessage(null);
+    try {
+      const payload = {
+        compute_mode: targetMode,
+        colab_url: colabUrl.trim(),
+        colab_ollama_model: colabModel.trim() || 'gemma4:26b',
+        fallback_to_local: fallbackToLocal,
+        ...extraPayload,
+      };
+      if (!extraPayload.clear_auth_token && colabToken.trim()) {
+        payload.colab_auth_token = colabToken.trim();
+      }
+      const saved = await updateComputeSettings(payload);
+      setComputeMode(saved.compute_mode);
+      setColabUrl(saved.colab_url);
+      setColabModel(saved.colab_ollama_model);
+      setFallbackToLocal(Boolean(saved.fallback_to_local));
+      setHasAuthToken(Boolean(saved.has_auth_token));
+      setColabToken('');
+      setComputeMessage({
+        type: 'success',
+        text: `Saved — active mode is ${saved.compute_mode === 'colab' ? 'Colab (GPU)' : 'Local (CPU)'}.`,
+      });
+      loadData();
+    } catch (err) {
+      setComputeMessage({ type: 'error', text: err.message });
+    } finally {
+      setSavingCompute(false);
+    }
+  };
+
+  const handleTestColab = async () => {
+    setTestingCompute(true);
+    setComputeMessage(null);
+    try {
+      const payload = { colab_url: colabUrl.trim() };
+      if (colabToken.trim()) payload.colab_auth_token = colabToken.trim();
+      const res = await testColabConnection(payload);
+      if (res.ok) {
+        const models = res.ollama_models?.length ? res.ollama_models.join(', ') : 'none loaded yet';
+        setComputeMessage({
+          type: 'success',
+          text: `Connected! GPU: ${res.gpu} • Whisper: ${res.whisper_model} • Ollama: ${res.ollama_status} (${models})`,
+        });
+      } else {
+        setComputeMessage({ type: 'error', text: `Connection failed: ${res.error}` });
+      }
+    } catch (err) {
+      setComputeMessage({ type: 'error', text: err.message });
+    } finally {
+      setTestingCompute(false);
+    }
+  };
 
   const serviceCount = Object.keys(services).length;
   const healthyCount = Object.values(services).filter(s => s.status === 'healthy').length;
@@ -93,6 +221,156 @@ export default function Admin() {
                 />
               ))}
             </div>
+          </div>
+
+          {/* Compute Mode (Local CPU vs Colab GPU) */}
+          <div className="card" style={{ marginBottom: 28 }}>
+            <div className="flex items-center justify-between" style={{ marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h3 className="detail-section-title" style={{ margin: 0 }}>🚀 Compute Mode</h3>
+                <div className="text-xs text-muted" style={{ marginTop: 4 }}>
+                  Switch dynamically between local CPU/Ollama and a remote Google Colab GPU tunnel (no Docker restart required)
+                </div>
+              </div>
+              <div className="flex items-center gap-8" style={{ background: 'var(--bg-deep)', padding: 4, borderRadius: 8 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${computeMode === 'local' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => { setComputeMode('local'); handleSaveCompute('local'); }}
+                  disabled={savingCompute || !computeLoaded}
+                >
+                  Local (CPU)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${computeMode === 'colab' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => { setComputeMode('colab'); handleSaveCompute('colab'); }}
+                  disabled={savingCompute || !computeLoaded || !colabUrl.trim()}
+                  title={!colabUrl.trim() ? 'Enter your Colab Tunnel URL first' : 'Switch to Colab GPU'}
+                >
+                  Colab (GPU)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid-2" style={{ gap: 12, marginBottom: 12 }}>
+              <label className="flex flex-col" style={{ gap: 6 }}>
+                <span className="text-xs text-muted">Colab Tunnel URL (single unified URL)</span>
+                <input
+                  type="text"
+                  value={colabUrl}
+                  onChange={(e) => setColabUrl(e.target.value)}
+                  placeholder="https://example.trycloudflare.com"
+                  style={{
+                    background: 'var(--bg-deep)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 6,
+                    padding: '8px 12px',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'monospace',
+                    fontSize: '0.85rem',
+                  }}
+                />
+              </label>
+
+              <label className="flex flex-col" style={{ gap: 6 }}>
+                <span className="text-xs text-muted">
+                  Auth Token {hasAuthToken ? '(saved — leave blank to keep)' : '(from Colab notebook)'}
+                </span>
+                <input
+                  type="password"
+                  value={colabToken}
+                  onChange={(e) => setColabToken(e.target.value)}
+                  placeholder={hasAuthToken ? '••••••••••••' : 'Paste Bearer token'}
+                  style={{
+                    background: 'var(--bg-deep)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 6,
+                    padding: '8px 12px',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'monospace',
+                    fontSize: '0.85rem',
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+              <div className="flex items-center gap-16" style={{ flexWrap: 'wrap' }}>
+                <label className="flex items-center gap-8">
+                  <span className="text-xs text-muted">Colab LLM Model:</span>
+                  <input
+                    type="text"
+                    value={colabModel}
+                    onChange={(e) => setColabModel(e.target.value)}
+                    placeholder="gemma4:26b"
+                    style={{
+                      background: 'var(--bg-deep)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 6,
+                      padding: '6px 10px',
+                      color: 'var(--text-primary)',
+                      fontFamily: 'monospace',
+                      fontSize: '0.8rem',
+                      width: 170,
+                    }}
+                  />
+                </label>
+
+                <label className="flex items-center gap-8 text-xs text-muted" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={fallbackToLocal}
+                    onChange={(e) => setFallbackToLocal(e.target.checked)}
+                  />
+                  Auto-fallback to local CPU/Ollama if Colab is unreachable
+                </label>
+              </div>
+
+              <div className="flex items-center gap-8">
+                {hasAuthToken && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => handleSaveCompute(undefined, { clear_auth_token: true })}
+                    disabled={savingCompute}
+                  >
+                    Clear Token
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleTestColab}
+                  disabled={testingCompute || !colabUrl.trim()}
+                >
+                  {testingCompute ? 'Testing...' : 'Test Connection'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => handleSaveCompute()}
+                  disabled={savingCompute}
+                >
+                  {savingCompute ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
+
+            {computeMessage && (
+              <div
+                className="text-xs"
+                style={{
+                  marginTop: 12,
+                  padding: '8px 12px',
+                  borderRadius: 6,
+                  background: 'var(--bg-deep)',
+                  color: computeMessage.type === 'success' ? 'var(--status-completed)' : 'var(--status-failed)',
+                }}
+              >
+                {computeMessage.text}
+              </div>
+            )}
           </div>
 
           <div className="grid-2" style={{ gap: 20, marginBottom: 28 }}>
@@ -158,21 +436,99 @@ export default function Admin() {
             </div>
           </div>
 
+          {/* API Endpoints & Live Health Checks */}
+          <div className="card" style={{ marginBottom: 28 }}>
+            <div className="flex items-center justify-between" style={{ marginBottom: 14 }}>
+              <div>
+                <h3 className="detail-section-title" style={{ margin: 0 }}>🔌 API Endpoints & Live Checks</h3>
+                <div className="text-xs text-muted" style={{ marginTop: 4 }}>
+                  Live status & latency for every backend API and external service URL
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={runApiChecks}
+                disabled={checkingApis}
+              >
+                {checkingApis ? 'Checking...' : '↻ Check All APIs'}
+              </button>
+            </div>
+            <div className="flex flex-col" style={{ gap: 8 }}>
+              {API_ENDPOINTS.map((ep) => {
+                const check = apiChecks[ep.path];
+                const badgeColor = !ep.probe
+                  ? 'var(--text-secondary)'
+                  : !check
+                    ? 'var(--text-muted)'
+                    : check.ok
+                      ? 'var(--status-completed)'
+                      : 'var(--status-failed)';
+                return (
+                  <div
+                    key={ep.url}
+                    className="flex items-center justify-between text-sm"
+                    style={{ background: 'var(--bg-deep)', padding: '8px 12px', borderRadius: 6, gap: 12 }}
+                  >
+                    <div className="flex items-center gap-12" style={{ minWidth: 0 }}>
+                      <span
+                        className="health-dot"
+                        style={{
+                          background: badgeColor,
+                          width: 8,
+                          height: 8,
+                          flexShrink: 0,
+                          boxShadow: check?.ok ? `0 0 6px ${badgeColor}` : 'none',
+                        }}
+                      />
+                      <span style={{ fontWeight: 600 }}>{ep.label}</span>
+                      <span className="font-mono text-xs text-muted truncate">{ep.path}</span>
+                    </div>
+                    <div className="flex items-center gap-12" style={{ flexShrink: 0 }}>
+                      {ep.probe && check && (
+                        <span className="font-mono text-xs" style={{ color: badgeColor }}>
+                          {check.ok ? `${check.status} OK` : check.status} • {check.ms}ms
+                        </span>
+                      )}
+                      <a
+                        href={ep.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                      >
+                        Open ↗
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid-2" style={{ gap: 20, marginBottom: 28 }}>
             {/* Ollama Models */}
             <div className="card">
-              <h3 className="detail-section-title">🤖 Local LLM Models</h3>
+              <h3 className="detail-section-title">
+                {computeMode === 'colab' && colabUrl ? '🤖 Colab GPU Models' : '🤖 Local LLM Models'}
+              </h3>
               {info?.ollama_models?.length > 0 ? (
                 <div className="flex flex-col" style={{ gap: 8 }}>
-                  {info.ollama_models.map((model) => (
-                    <div key={model.name} className="flex justify-between items-center text-sm" style={{ background: 'var(--bg-deep)', padding: '8px 12px', borderRadius: 4, borderLeft: model.name.includes(settings?.ollama_model) || model.name.includes(settings?.ollama_embedding_model) ? '3px solid var(--accent-cyan)' : '3px solid transparent' }}>
+                  {info.ollama_models.map((model) => {
+                    const activeLlm = computeMode === 'colab' && colabUrl ? colabModel : settings?.ollama_model;
+                    const isActive =
+                      (activeLlm && model.name.includes(activeLlm)) ||
+                      (settings?.ollama_embedding_model && model.name.includes(settings.ollama_embedding_model));
+                    return (
+                    <div key={model.name} className="flex justify-between items-center text-sm" style={{ background: 'var(--bg-deep)', padding: '8px 12px', borderRadius: 4, borderLeft: isActive ? '3px solid var(--accent-cyan)' : '3px solid transparent' }}>
                       <div>
                         <div style={{ fontWeight: 600 }}>{model.name}</div>
                         <div className="text-xs text-muted">{model.parameter_size} • {model.quantization}</div>
                       </div>
                       <div className="font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{model.size_formatted}</div>
                     </div>
-                  ))}
+                    );
+                  })}
                   <div className="text-xs text-muted mt-2 text-center">Highlighted models are currently active in settings</div>
                 </div>
               ) : (

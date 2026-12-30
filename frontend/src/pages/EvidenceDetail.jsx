@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { getEvidence, getEvidenceJson, getEvidenceDownloadUrl, deleteEvidence, triggerGraphIngest } from '../api/client';
+import { getEvidence, getEvidenceJson, getEvidenceDownloadUrl, deleteEvidence, triggerGraphIngest, retryEvidence } from '../api/client';
 import './EvidenceDetail.css';
 
 export default function EvidenceDetail() {
@@ -213,6 +213,71 @@ export default function EvidenceDetail() {
             </button>
           </div>
         </div>
+        {(evidence.status === 'PROCESSING' || evidence.status === 'PENDING') && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+            <div className="flex items-center justify-between text-xs" style={{ marginBottom: 6 }}>
+              <span style={{ color: 'var(--accent-cyan)' }}>{evidence.stage || 'Processing...'}</span>
+              <span className="font-mono" style={{ color: 'var(--accent-cyan)' }}>{evidence.progress ?? 0}%</span>
+            </div>
+            <div style={{ height: 6, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${Math.max(evidence.progress ?? 5, 5)}%`,
+                  height: '100%',
+                  background: 'var(--accent-cyan)',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+            <div className="flex items-center gap-8" style={{ marginTop: 6 }}>
+              {[
+                { label: 'Parse', min: 1, done: 50 },
+                { label: 'LLM', min: 51, done: 85 },
+                { label: 'Embed', min: 86, done: 94 },
+                { label: 'Neo4j', min: 95, done: 100 },
+              ].map((s, i, arr) => {
+                const p = evidence.progress ?? 0;
+                const isDone = p >= s.done;
+                const isActive = !isDone && p >= s.min;
+                const color = isDone ? 'var(--status-completed)' : isActive ? 'var(--accent-cyan)' : 'var(--text-muted)';
+                return (
+                  <span key={s.label} className="text-xs font-mono" style={{ color, opacity: isDone || isActive ? 1 : 0.45 }}>
+                    {isDone ? '✓' : isActive ? '●' : '○'} {s.label}{i < arr.length - 1 ? ' →' : ''}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {evidence.status === 'FAILED' && (
+          <div
+            className="flex items-center justify-between gap-12 text-xs"
+            style={{
+              marginTop: 10,
+              padding: '8px 12px',
+              borderRadius: 6,
+              background: 'rgba(239, 68, 68, 0.1)',
+              color: 'var(--status-failed)',
+            }}
+          >
+            <div><strong>Error:</strong> {evidence.error || 'Processing failed (see worker logs)'}</div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ flexShrink: 0 }}
+              onClick={async () => {
+                try {
+                  await retryEvidence(id);
+                  loadEvidence();
+                } catch (err) {
+                  alert('Retry failed: ' + err.message);
+                }
+              }}
+            >
+              ↻ Retry
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="detail-split-layout">

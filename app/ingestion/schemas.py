@@ -37,3 +37,6 @@ class EvidenceFileOut(BaseModel):
     storage_path: str
     processed_storage_path: str | None = None
     uploaded_at: datetime
+    progress: int | None = None
+    stage: str | None = None
+    error: str | None = None
