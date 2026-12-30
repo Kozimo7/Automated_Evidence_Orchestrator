@@ -1,17 +1,17 @@
 # Automated Evidence Orchestrator
 
-The **Automated Evidence Orchestrator** is a full-stack investigative evidence pipeline. It accepts raw unstructured files (PDF, DOCX, images, spreadsheets, audio, video), parses and transcribes them, normalizes the output into a Unified Evidence Schema (JSON), and builds a searchable **Neo4j Knowledge Graph** with vector embeddings and claim/entity extraction.
+The **Automated Evidence Orchestrator** is a full-stack, local-first investigative evidence pipeline. It accepts raw unstructured files (PDF, DOCX, images, spreadsheets, emails, audio, video), parses and transcribes them, normalizes the output into a Unified Evidence Schema (JSON) with SHA-256 provenance, and builds a bi-temporal **Neo4j Knowledge Graph** with vector embeddings, entity/claim extraction, and probabilistic multi-source trust scoring.
 
-It includes a React dashboard for uploading evidence, browsing the **Evidence Vault**, monitoring the **Processing Queue**, exploring the **Graph Visualizer**, and managing infrastructure & compute modes in **System Admin**.
+It includes a **Signal Timetable** React workbench (light-first for daytime newsrooms and bright lecture-hall projection, with an optional station-board dark theme toggle) spanning **Overview**, **Evidence Vault**, **Evidence Detail**, **Orchestrator**, **Processing Queue**, and **System Admin**.
 
 ---
 
 ## Architecture Overview
 
-All databases, queues, and storage **always stay local** inside Docker Compose. Heavy AI inference (Whisper transcription, GPU layout OCR, LLM extraction, embeddings) runs on a **Google Colab GPU** behind a single authenticated tunnel URL — switchable live from the Admin UI with **no Docker restart**. Text documents, digital PDFs, LLM extraction, and embeddings automatically fall back to your **local PC / host Ollama** if Colab is unreachable (audio/video transcription and scanned-PDF layout OCR require the Colab GPU worker because the slim local Docker image excludes `faster-whisper`, `ffmpeg`, and PyTorch/CUDA).
+All databases, queues, and storage **always stay local** inside Docker Compose. Heavy AI inference (Whisper transcription, `unstructured` `hi_res` document OCR/parsing, LLM extraction, and embeddings) runs on a **Google Colab GPU** behind a single authenticated tunnel URL — switchable live from **System Admin** with **no Docker restart**. Text documents, digital PDFs, LLM extraction, and embeddings automatically fall back to your **local PC / host Ollama** if Colab is unreachable (audio/video transcription and scanned-PDF layout OCR require the Colab GPU worker because the slim local Docker image excludes `faster-whisper`, `ffmpeg`, and PyTorch/CUDA).
 
 ```text
-React Dashboard (http://localhost:5173)
+React Workbench (http://localhost:5173)
         │
         ▼
 FastAPI (http://localhost:8000) ──► Redis ──► Celery Worker (--pool=threads --concurrency=3)
@@ -26,13 +26,22 @@ FastAPI (http://localhost:8000) ──► Redis ──► Celery Worker (--pool=
 ```
 
 ## Core Features
-- **Hybrid Compute (Local CPU ↔ Colab GPU):** Toggle dynamically in **System Admin** via Redis. Digital documents, LLM extraction, and embeddings auto-fall back to local CPU/host Ollama when no Colab URL is configured or if the tunnel disconnects; audio/video transcription and scanned-PDF layout OCR run on Colab GPU.
-- **Per-File Live Progress & Retry:** Tracks 4-stage ingestion progress (`GET /api/v1/ingest/{id}/progress`) and supports retrying failed/pending files (`POST /api/v1/ingest/{id}/retry`) directly from the UI.
-- **Combined Single-Call LLM Extraction & Threaded Worker:** Extracts triples and claims in a single LLM call per chunk and runs Celery with `--pool=threads --concurrency=3`.
-- **Interactive Graph Visualizer:** Physics-based graph exploring relationships between documents, chunks, entities, and claims.
-- **Cascading Deletes:** Deleting a file removes its source media (S3/local), PostgreSQL record, and Neo4j graph nodes.
-- **Capped LLM Extraction:** Hard-capped entity/claim extraction limits keep outputs predictable.
-- **Slim Local Docker (~300 MB, builds once):** `api` and `worker` share one lightweight image with zero PyTorch/CUDA; all heavy AI/ML (`unstructured` `hi_res`, `faster-whisper`, Ollama LLM) runs on Colab GPU.
+- **Hybrid Compute (Local CPU ↔ Colab GPU):** Toggle dynamically in **System Admin** via Redis (`GET/PUT /api/v1/admin/compute-settings` + live `Test Connection`). Auto-falls back to local CPU/Ollama when no Colab URL is configured or if the tunnel disconnects.
+- **Sequential Priority Task Processing & Live 4-Stage Progress:** File parsing and LLM-powered Graph Ingestion are chained via Celery queues, surfacing live `%` progress and stage tracking (`Parse → LLM → Embed → Neo4j`) plus one-click **Retry** (`POST /api/v1/ingest/{id}/retry`) for failed or stuck files.
+- **Bi-Temporal GraphRAG Orchestrator:** Interactive force-directed knowledge graph with entity/document fuzzy search, node-class filters (`Entity`, `Document`, `Claim`, `Chunk`), bi-temporal `As of Date`, `Hop Depth (1–3)`, `Min Trust` threshold, zoom/fit controls, and a side inspector switching between Investigation Summary (`1 - ∏(1 - T(eᵢ))` confidence + ranked evidence chain) and individual node provenance.
+- **Evidence Vault & Tabbed Inspection:** Dense table view with optional card-grid toggle, copyable SHA-256 digests, and split-pane Evidence Detail pairing original media previews with tabbed `Transcript`, expandable `Chunks`, clickable `Entities & Claims`, and `Metadata`.
+- **Cascading Deletes & Guarded System Wipe:** Deleting a file cascades across file storage (S3/local), PostgreSQL, and Neo4j. Full system sanitization lives in a guarded **Danger Zone** inside **System Admin** requiring explicit confirmation (`"permanently delete"`).
+- **Capped LLM Extraction & Slim Local Docker (~300 MB):** Hard-capped entity/claim extraction limits keep outputs predictable, while `api` and `worker` share one lightweight image with zero PyTorch/CUDA when heavy AI/ML runs on Colab GPU.
+
+---
+
+## Frontend UI & Design System
+
+The frontend (`frontend/`) is built with React, Vite, vanilla CSS custom properties, and a custom inline SVG icon set (zero external CSS frameworks or emoji icons).
+
+- **Visual System:** Documented in [DESIGN.md](DESIGN.md); product truth and workflows are documented in [PRODUCT.md](PRODUCT.md).
+- **Light-First + Dark Mode:** Defaults to a high-contrast Daylight Enamel palette (`#F6F7F8` / `#FFFFFF`) with a fixed Railway Graphite navigation rail (`#1C2127`) and live `/health/services` indicator; includes a persistent Light/Dark mode toggle synced across tabs.
+- **Accessible Native Primitives:** All destructive confirmations use native `<dialog>` modals and non-blocking toast notifications rather than browser `alert()` / `window.confirm()`.
 
 ---
 
@@ -126,7 +135,7 @@ Make sure **Docker Desktop** and **Ollama** are running, then build and start al
 ```bash
 docker compose up --build -d
 ```
-*(First build takes a few minutes while downloading images and Python ML dependencies.)*
+*(First build takes a few minutes while downloading images and Python dependencies.)*
 
 ### 5. Initialize the Database (once)
 Run Alembic migrations after the containers are up:
@@ -139,7 +148,7 @@ docker exec evidence_api alembic upgrade head
 
 ## Optional: Colab GPU Offload (`colab_gpu_worker.ipynb`)
 
-Offload **Whisper transcription**, **LLM extraction**, and **embeddings** to a Google Colab GPU while keeping all databases and storage local.
+Offload **document OCR/parsing**, **Whisper transcription**, **LLM extraction**, and **embeddings** to a Google Colab GPU while keeping all databases and storage local.
 
 ### Default L4 / A100 GPU Models
 | Component | Model | Approx. VRAM |
@@ -156,7 +165,7 @@ Offload **Whisper transcription**, **LLM extraction**, and **embeddings** to a G
    - Claim a free **Static Domain** (*Cloud Edge → Domains*, e.g. `your-name.ngrok-free.dev`).
 2. Upload `colab_gpu_worker.ipynb` to [colab.research.google.com](https://colab.research.google.com).
 3. Select **Runtime → Change runtime type → L4 / A100 GPU → Save** *(or T4 if using a smaller model)*.
-4. Open **Secrets (🔑)** in Colab's left sidebar, add these 3 secrets, and toggle **Notebook access ON** for each:
+4. Open **Secrets** in Colab's left sidebar, add these 3 secrets, and toggle **Notebook access ON** for each:
    - `NGROK_AUTHTOKEN` — your ngrok authtoken
    - `NGROK_DOMAIN` — your static domain (without `https://`)
    - `AUTH_TOKEN` — any strong secret string you pick
@@ -190,6 +199,7 @@ Offload **Whisper transcription**, **LLM extraction**, and **embeddings** to a G
 | **Tail worker logs** | `docker compose logs -f worker` |
 | **Tail API logs** | `docker compose logs -f api` |
 | **Pull local Ollama models** | `ollama pull mistral` and `ollama pull embeddinggemma-2` |
+| **Run frontend standalone** | `cd frontend && npm ci && npm run dev` |
 
 ---
 
@@ -197,17 +207,17 @@ Offload **Whisper transcription**, **LLM extraction**, and **embeddings** to a G
 
 | Link | What it does |
 |---|---|
-| [http://localhost:5173](http://localhost:5173) | **Dashboard (Frontend UI)** — Command Center & file upload |
-| [http://localhost:5173/files](http://localhost:5173/files) | **Evidence Vault** — browse, search, view, and delete ingested files |
-| [http://localhost:5173/processing](http://localhost:5173/processing) | **Processing Queue** — live Celery worker logs & progress |
-| [http://localhost:5173/orchestrator](http://localhost:5173/orchestrator) | **Graph Visualizer** — interactive knowledge graph explorer |
-| [http://localhost:5173/admin](http://localhost:5173/admin) | **System Admin** — service health, models, & **Local / Colab (GPU)** toggle |
+| [http://localhost:5173](http://localhost:5173) | **Overview & Evidence Dispatch** — intake drop bay, metric strip, recent docket & graph summary |
+| [http://localhost:5173/files](http://localhost:5173/files) | **Evidence Vault** — table/card views, search/filters, live 4-stage pipeline progress, retry & SHA-256 copy |
+| [http://localhost:5173/orchestrator](http://localhost:5173/orchestrator) | **Evidence Orchestrator** — interactive bi-temporal GraphRAG canvas, date/depth/trust filters & dossier inspector |
+| [http://localhost:5173/processing](http://localhost:5173/processing) | **Processing Queue** — live Celery task progress tracks & worker log stream |
+| [http://localhost:5173/admin](http://localhost:5173/admin) | **System Admin** — service health & uptimes, **Local / Colab (GPU)** toggle, live API latency probes, models & Danger Zone |
 | [http://localhost:8000/docs](http://localhost:8000/docs) | **FastAPI Swagger UI** — interactive API docs & manual testing |
-| [http://localhost:8000/health/services](http://localhost:8000/health/services) | **Service Health JSON** — live status for every backing service |
+| [http://localhost:8000/health/services](http://localhost:8000/health/services) | **Service Health JSON** — live status for FastAPI, PostgreSQL, Redis, Neo4j, Celery, Ollama, Colab GPU & Storage |
 | [http://localhost:8000/api/v1/admin/compute-settings](http://localhost:8000/api/v1/admin/compute-settings) | **Compute Settings JSON** — active mode, Colab URL, & model (token masked) |
 | [http://localhost:8000/api/v1/ingest/worker-status](http://localhost:8000/api/v1/ingest/worker-status) | **Worker Status JSON** — active tasks & raw worker logs |
 | [http://localhost:7474](http://localhost:7474) | **Neo4j Browser** — inspect the graph DB (`neo4j` / `evidence_pass`, `bolt://localhost:7687`) |
-| [http://localhost:11434](http://localhost:11434) | **Local Ollama API** — host Ollama server used as fallback |
+| [http://localhost:11434](http://localhost:11434) | **Local Ollama API** — host Ollama server used in local mode & fallback |
 
 ---
 
@@ -230,11 +240,12 @@ processed/{file_type}/{evidence_id}.json
 
 ## Testing
 
-### Via the Dashboard
+### Via the Workbench
 1. Open [http://localhost:5173](http://localhost:5173).
-2. Drag and drop files onto the **Command Center** drop zone.
-3. Watch live progress in [Processing Queue](http://localhost:5173/processing).
-4. Inspect parsed text/transcripts in [Evidence Vault](http://localhost:5173/files) and relationships in [Graph Visualizer](http://localhost:5173/orchestrator).
+2. Drag and drop files onto the **Overview** intake drop zone.
+3. Track live 4-stage progress (`Parse → LLM → Embed → Neo4j`) in [Evidence Vault](http://localhost:5173/files) or watch worker logs in [Processing Queue](http://localhost:5173/processing).
+4. Open any record to view the original exhibit beside tabbed `Transcript`, expandable `Chunks`, `Entities & Claims`, and copyable SHA-256 `Metadata`, or explore relationships and trust scores in [Orchestrator](http://localhost:5173/orchestrator).
+5. Manage Local CPU vs. Colab GPU routing, test tunnel connectivity, and check live API latencies in [System Admin](http://localhost:5173/admin).
 
 ### Via API
 - **Endpoint:** `POST http://localhost:8000/api/v1/ingest/`

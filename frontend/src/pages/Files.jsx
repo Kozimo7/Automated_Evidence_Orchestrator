@@ -1,283 +1,445 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { listEvidence, nukeSystem, retryEvidence } from '../api/client';
+import PipelineProgress from '../components/PipelineProgress';
+import { useToast } from '../components/ToastContext';
+import {
+  FileTypeIcon,
+  IconSearch,
+  IconTable,
+  IconGrid,
+  IconCopy,
+  IconCheck,
+  IconUpload,
+  IconArrowRight,
+  IconVault,
+  IconAlert,
+  IconRefresh,
+} from '../components/Icons';
+import { listEvidence, retryEvidence } from '../api/client';
 import './Files.css';
 
-const FILE_TYPE_ICONS = {
-  pdf: '📄', photo: '🖼️', audio: '🎵', video: '🎬',
-  document: '📝', spreadsheet: '📊', text: '📃', email: '✉️',
-  unknown: '📎',
-};
-
-const PIPELINE_STEPS = [
-  { key: 'parse', label: 'Parse', min: 1, done: 50 },
-  { key: 'llm', label: 'LLM', min: 51, done: 85 },
-  { key: 'embed', label: 'Embed', min: 86, done: 94 },
-  { key: 'graph', label: 'Neo4j', min: 95, done: 100 },
-];
-
-function PipelineSteps({ progress = 0 }) {
-  return (
-    <div className="flex items-center gap-4" style={{ marginTop: 6, flexWrap: 'wrap' }}>
-      {PIPELINE_STEPS.map((s, i) => {
-        const isDone = progress >= s.done;
-        const isActive = !isDone && progress >= s.min;
-        const color = isDone ? 'var(--status-completed)' : isActive ? 'var(--accent-cyan)' : 'var(--text-muted)';
-        return (
-          <span key={s.key} className="text-xs font-mono" style={{ color, opacity: isDone || isActive ? 1 : 0.45 }}>
-            {isDone ? '✓' : isActive ? '●' : '○'} {s.label}{i < PIPELINE_STEPS.length - 1 ? ' →' : ''}
-          </span>
-        );
-      })}
-    </div>
-  );
+function formatDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export default function Files() {
   const navigate = useNavigate();
+  const { notify } = useToast();
+
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterType, setFilterType] = useState('');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('date-desc');
-  
-  // Nuke System State
-  const [showNukeModal, setShowNukeModal] = useState(false);
-  const [nukeText, setNukeText] = useState('');
+  const [viewMode, setViewMode] = useState('table');
+  const [copiedId, setCopiedId] = useState(null);
 
-  useEffect(() => {
-    loadFiles();
-    const interval = setInterval(loadFiles, 3000);
-    return () => clearInterval(interval);
-  }, [filterStatus, filterType]);
-
-  async function loadFiles() {
+  const loadFiles = useCallback(async () => {
     try {
       const filters = {};
       if (filterStatus) filters.status = filterStatus;
       if (filterType) filters.file_type = filterType;
       const data = await listEvidence(filters);
-      setFiles(data);
+      setFiles(Array.isArray(data) ? data : []);
+      setError('');
     } catch (err) {
+      setError('Failed to load evidence vault from localhost:8000.');
       console.error('Failed to load files:', err);
     } finally {
       setLoading(false);
     }
+  }, [filterStatus, filterType]);
+
+  useEffect(() => {
+    loadFiles();
+    const interval = setInterval(loadFiles, 3000);
+    return () => clearInterval(interval);
+  }, [loadFiles]);
+
+  async function handleRetry(e, file) {
+    e.stopPropagation();
+    try {
+      await retryEvidence(file.id);
+      notify(`Re-queued "${file.file_name}" for processing.`, 'success');
+      await loadFiles();
+    } catch (err) {
+      notify(`Retry failed: ${err.message}`, 'error');
+    }
   }
 
-  let processed = files.filter((f) =>
-    f.file_name.toLowerCase().includes(search.toLowerCase())
-  );
+  async function handleCopyHash(e, file) {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(file.file_hash);
+      setCopiedId(file.id);
+      notify(`Copied full SHA-256 hash for ${file.file_name}`, 'info', 2500);
+      setTimeout(() => setCopiedId((prev) => (prev === file.id ? null : prev)), 1800);
+    } catch {
+      notify('Clipboard unavailable in this browser context.', 'error');
+    }
+  }
 
-  processed.sort((a, b) => {
-    if (sortBy === 'date-desc') return new Date(b.uploaded_at) - new Date(a.uploaded_at);
-    if (sortBy === 'date-asc') return new Date(a.uploaded_at) - new Date(b.uploaded_at);
-    if (sortBy === 'name-asc') return a.file_name.localeCompare(b.file_name);
-    if (sortBy === 'name-desc') return b.file_name.localeCompare(a.file_name);
-    return 0;
-  });
+  function resetFilters() {
+    setSearch('');
+    setFilterStatus('');
+    setFilterType('');
+    setSortBy('date-desc');
+  }
+
+  const queryLower = search.trim().toLowerCase();
+  const processed = files
+    .filter((f) => {
+      if (!queryLower) return true;
+      return (
+        f.file_name.toLowerCase().includes(queryLower) ||
+        f.file_hash.toLowerCase().includes(queryLower)
+      );
+    })
+    .sort((a, b) => {
+      if (sortBy === 'date-desc') return new Date(b.uploaded_at) - new Date(a.uploaded_at);
+      if (sortBy === 'date-asc') return new Date(a.uploaded_at) - new Date(b.uploaded_at);
+      if (sortBy === 'name-asc') return a.file_name.localeCompare(b.file_name);
+      if (sortBy === 'name-desc') return b.file_name.localeCompare(a.file_name);
+      return 0;
+    });
+
+  const hasActiveFilters = Boolean(search || filterStatus || filterType);
 
   return (
-    <div className="animate-in">
-      <div className="page-header">
-        <h1>Evidence Vault</h1>
-        <p>Browse and search through all ingested evidence files</p>
-      </div>
+    <div className="vault-page">
+      <header className="page-header">
+        <div className="page-header-copy">
+          <h1>Evidence Vault</h1>
+          <p>Search, filter, and verify SHA-256 provenance across all ingested evidence records.</p>
+        </div>
+        <div className="page-header-actions">
+          <div className="segmented-toggle" role="group" aria-label="Vault layout mode">
+            <button
+              type="button"
+              className={`seg-btn ${viewMode === 'table' ? 'seg-btn-active' : ''}`}
+              onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+            >
+              <IconTable size={14} />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${viewMode === 'grid' ? 'seg-btn-active' : ''}`}
+              onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
+            >
+              <IconGrid size={14} />
+              <span>Cards</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => navigate('/')}
+          >
+            <IconUpload size={15} />
+            <span>Ingest Files</span>
+          </button>
+        </div>
+      </header>
 
-      {/* Filters */}
-      <div className="files-toolbar">
-        <input
-          className="input"
-          type="text"
-          placeholder="Search files by name..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ maxWidth: 320 }}
-        />
-        <div className="flex gap-12">
+      {error && (
+        <div className="notice-banner notice-error" role="alert" style={{ marginBottom: 16 }}>
+          <div className="flex items-center gap-8">
+            <IconAlert size={16} />
+            <span>{error}</span>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={loadFiles}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <section className="panel vault-toolbar" aria-label="Filter evidence">
+        <div className="vault-search-wrap">
+          <span className="vault-search-icon" aria-hidden="true">
+            <IconSearch size={15} />
+          </span>
+          <input
+            type="search"
+            className="input vault-search-input"
+            placeholder="Filter by filename or SHA-256 hash..."
+            aria-label="Filter by filename or SHA-256 hash"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        <div className="vault-filters-row">
           <select
-            className="input"
+            className="select vault-select"
+            aria-label="Filter by status"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            style={{ maxWidth: 180 }}
           >
             <option value="">All Statuses</option>
-            <option value="PENDING">Pending</option>
+            <option value="PENDING">Queued</option>
             <option value="PROCESSING">Processing</option>
             <option value="COMPLETED">Completed</option>
             <option value="FAILED">Failed</option>
           </select>
+
           <select
-            className="input"
+            className="select vault-select"
+            aria-label="Filter by format"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
-            style={{ maxWidth: 180 }}
           >
-            <option value="">All Types</option>
+            <option value="">All Formats</option>
             <option value="pdf">PDF</option>
             <option value="photo">Photo</option>
             <option value="audio">Audio</option>
             <option value="video">Video</option>
             <option value="document">Document</option>
             <option value="spreadsheet">Spreadsheet</option>
+            <option value="text">Text</option>
+            <option value="email">Email</option>
           </select>
+
           <select
-            className="input"
+            className="select vault-select"
+            aria-label="Sort evidence"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            style={{ maxWidth: 180 }}
           >
             <option value="date-desc">Newest First</option>
             <option value="date-asc">Oldest First</option>
-            <option value="name-asc">Name (A-Z)</option>
-            <option value="name-desc">Name (Z-A)</option>
+            <option value="name-asc">Name (A–Z)</option>
+            <option value="name-desc">Name (Z–A)</option>
           </select>
-          <button 
-            className="btn btn-primary" 
-            style={{ background: '#ef4444', borderColor: '#b91c1c', marginLeft: 'auto' }}
-            onClick={() => setShowNukeModal(true)}
-          >
-            Files Wipe
-          </button>
-        </div>
-      </div>
 
-      {/* Nuke System Modal */}
-      {showNukeModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center'
-        }}>
-          <div className="card" style={{ width: 400, border: '1px solid #ef4444' }}>
-            <h2 style={{ color: '#ef4444', marginTop: 0 }}>System Wipe</h2>
-            <p className="text-muted" style={{ marginBottom: 20 }}>
-              This will permanently destroy ALL evidence in Neo4j, PostgreSQL, and Storage.
-              <br/><br/>
-              Type <strong style={{ color: '#fff' }}>permanently delete</strong> to confirm.
-            </p>
-            <input 
-              type="text" 
-              className="input" 
-              value={nukeText} 
-              onChange={(e) => setNukeText(e.target.value)} 
-              placeholder="permanently delete"
-              style={{ width: '100%', marginBottom: 20 }}
-            />
-            <div className="flex gap-8 justify-end">
-              <button className="btn btn-secondary" onClick={() => { setShowNukeModal(false); setNukeText(''); }}>Cancel</button>
-              <button 
-                className="btn btn-primary" 
-                style={{ background: '#ef4444', borderColor: '#b91c1c' }}
-                disabled={nukeText !== 'permanently delete'}
-                onClick={async () => {
-                  try {
-                    await nukeSystem();
-                    setShowNukeModal(false);
-                    setNukeText('');
-                    loadFiles();
-                    alert("System completely wiped.");
-                  } catch (err) {
-                    alert("Nuke failed: " + err);
-                  }
-                }}
-              >
-                Execute
-              </button>
-            </div>
+          {hasActiveFilters && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+              Reset
+            </button>
+          )}
+        </div>
+
+        <div className="vault-count mono">
+          {processed.length} {processed.length === 1 ? 'RECORD' : 'RECORDS'}
+        </div>
+      </section>
+
+      {/* Main List / Grid */}
+      {loading ? (
+        <div className="panel" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="skeleton-line" />
+            <div className="skeleton-line" style={{ width: '90%' }} />
+            <div className="skeleton-line" style={{ width: '95%' }} />
+            <div className="skeleton-line" style={{ width: '85%' }} />
           </div>
         </div>
-      )}
-
-      {/* File grid */}
-      {loading ? (
-        <div className="empty-state">
-          <div className="spinner" style={{ width: 32, height: 32, margin: '0 auto' }}></div>
-          <p style={{ marginTop: 16 }}>Loading evidence files...</p>
-        </div>
       ) : processed.length === 0 ? (
-        <div className="empty-state">
-          <div className="icon">🔍</div>
-          <h3>No files found</h3>
-          <p className="text-muted">
-            {search ? 'Try a different search term' : 'Upload evidence from the Dashboard'}
-          </p>
+        <div className="panel">
+          <div className="empty-state">
+            <div className="empty-state-icon">
+              <IconVault size={28} />
+            </div>
+            <h3>{hasActiveFilters ? 'No matching evidence records' : 'Evidence vault is empty'}</h3>
+            <p>
+              {hasActiveFilters
+                ? 'Adjust or clear your search and status filters to see all ingested exhibits.'
+                : 'Upload raw documents, audio, video, or images from Overview to populate the vault.'}
+            </p>
+            {hasActiveFilters ? (
+              <button type="button" className="btn btn-sm" onClick={resetFilters} style={{ marginTop: 8 }}>
+                Clear Filters
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/')} style={{ marginTop: 8 }}>
+                Go to Overview Intake
+              </button>
+            )}
+          </div>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="panel">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Evidence vault table"
+            className="table-scroll"
+          >
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Exhibit Name</th>
+                  <th scope="col">Format</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="col-num">SHA-256 Digest</th>
+                  <th scope="col" className="col-num">Ingested</th>
+                  <th scope="col" className="col-num">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {processed.map((file) => (
+                  <tr
+                    key={file.id}
+                    className="row-interactive"
+                    onClick={() => navigate(`/files/${file.id}`)}
+                  >
+                    <td>
+                      <div className="vault-name-cell">
+                        <span className="vault-type-icon">
+                          <FileTypeIcon type={file.file_type} size={15} />
+                        </span>
+                        <span className="truncate" title={file.file_name}>
+                          {file.file_name}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className="format-tag">{file.file_type}</span>
+                    </td>
+                    <td>
+                      <div className="vault-status-cell">
+                        <StatusBadge status={file.status} />
+                        {(file.status === 'PROCESSING' || file.status === 'PENDING') && (
+                          <PipelineProgress
+                            progress={file.progress ?? 0}
+                            stage={file.stage}
+                            compact
+                          />
+                        )}
+                        {file.status === 'FAILED' && file.error && (
+                          <span className="vault-error-note truncate" title={file.error}>
+                            {file.error}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="col-num">
+                      <button
+                        type="button"
+                        className="hash-copy-btn mono"
+                        onClick={(e) => handleCopyHash(e, file)}
+                        title={`Copy full SHA-256: ${file.file_hash}`}
+                        aria-label={`Copy SHA-256 digest for ${file.file_name}`}
+                      >
+                        <span>{file.file_hash.slice(0, 16)}</span>
+                        {copiedId === file.id ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                      </button>
+                    </td>
+                    <td className="col-num muted" style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                      {formatDate(file.uploaded_at)}
+                    </td>
+                    <td className="col-num">
+                      <div className="flex items-center gap-6" style={{ justifyContent: 'flex-end' }}>
+                        {file.status === 'FAILED' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={(e) => handleRetry(e, file)}
+                          >
+                            <IconRefresh size={12} />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/files/${file.id}`);
+                          }}
+                        >
+                          <span>Inspect</span>
+                          <IconArrowRight size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
-        <div className="files-grid">
+        <div className="vault-grid">
           {processed.map((file) => (
-            <div
+            <article
               key={file.id}
-              className="file-card card"
+              className="panel vault-card"
+              tabIndex={0}
               onClick={() => navigate(`/files/${file.id}`)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigate(`/files/${file.id}`);
+                }
+              }}
             >
-              <div className="file-card-icon">
-                {FILE_TYPE_ICONS[file.file_type] || '📎'}
+              <div className="vault-card-top">
+                <span className="format-tag">
+                  <FileTypeIcon type={file.file_type} size={13} />
+                  <span>{file.file_type}</span>
+                </span>
+                <StatusBadge status={file.status} />
               </div>
-              <div className="file-card-body">
-                <div className="file-card-name truncate">{file.file_name}</div>
-                <div className="file-card-meta">
-                  <span className="type-tag">{file.file_type}</span>
-                  <StatusBadge status={file.status} />
-                  {(file.status === 'PROCESSING' || file.status === 'PENDING') && typeof file.progress === 'number' && (
-                    <span className="font-mono text-xs" style={{ color: 'var(--accent-cyan)', marginLeft: 'auto' }}>
-                      {file.progress}%
-                    </span>
-                  )}
+
+              <h2 className="vault-card-title truncate" title={file.file_name}>
+                {file.file_name}
+              </h2>
+
+              {(file.status === 'PROCESSING' || file.status === 'PENDING') && (
+                <PipelineProgress
+                  progress={file.progress ?? 0}
+                  stage={file.stage}
+                  compact
+                />
+              )}
+
+              {file.status === 'FAILED' && (
+                <div className="vault-card-error">
+                  <span className="vault-error-note truncate" title={file.error || 'Processing failed'}>
+                    {file.error || 'Processing failed'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={(e) => handleRetry(e, file)}
+                  >
+                    <IconRefresh size={12} />
+                    <span>Retry</span>
+                  </button>
                 </div>
-                {(file.status === 'PROCESSING' || file.status === 'PENDING') && (
-                  <div style={{ marginTop: 8 }}>
-                    <div style={{ height: 6, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          width: `${Math.max(file.progress ?? 5, 5)}%`,
-                          height: '100%',
-                          background: 'var(--accent-cyan)',
-                          transition: 'width 0.3s ease',
-                        }}
-                      />
-                    </div>
-                    <div className="text-xs text-muted truncate" style={{ marginTop: 4 }} title={file.stage || ''}>
-                      {file.stage || 'Processing...'}
-                    </div>
-                    <PipelineSteps progress={file.progress ?? 0} />
-                  </div>
-                )}
-                {file.status === 'FAILED' && (
-                  <div className="flex items-center justify-between gap-8" style={{ marginTop: 6 }}>
-                    <div
-                      className="text-xs truncate"
-                      style={{ color: 'var(--status-failed)' }}
-                      title={file.error || 'Processing failed'}
-                    >
-                      {file.error || 'Processing failed'}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '2px 8px', fontSize: '0.75rem', flexShrink: 0 }}
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        try {
-                          await retryEvidence(file.id);
-                          loadFiles();
-                        } catch (err) {
-                          alert('Retry failed: ' + err.message);
-                        }
-                      }}
-                    >
-                      ↻ Retry
-                    </button>
-                  </div>
-                )}
-                <div className="file-card-hash text-mono text-xs text-muted">
-                  SHA-256: {file.file_hash.slice(0, 20)}…
-                </div>
-                <div className="text-xs text-muted" style={{ marginTop: 4 }}>
-                  {new Date(file.uploaded_at).toLocaleString()}
-                </div>
+              )}
+
+              <div className="vault-card-footer">
+                <button
+                  type="button"
+                  className="hash-copy-btn mono"
+                  onClick={(e) => handleCopyHash(e, file)}
+                  title={`Copy full SHA-256: ${file.file_hash}`}
+                >
+                  <span>{file.file_hash.slice(0, 14)}</span>
+                  {copiedId === file.id ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                </button>
+                <span className="mono muted" style={{ fontSize: '0.74rem' }}>
+                  {formatDate(file.uploaded_at)}
+                </span>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}

@@ -1,39 +1,74 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
-import { getEvidence, getEvidenceJson, getEvidenceDownloadUrl, deleteEvidence, triggerGraphIngest, retryEvidence } from '../api/client';
+import PipelineProgress from '../components/PipelineProgress';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { useToast } from '../components/ToastContext';
+import {
+  FileTypeIcon,
+  IconArrowLeft,
+  IconDownload,
+  IconOrchestrator,
+  IconTrash,
+  IconCopy,
+  IconCheck,
+  IconAlert,
+  IconArrowRight,
+  IconRefresh,
+} from '../components/Icons';
+import {
+  getEvidence,
+  getEvidenceJson,
+  getEvidenceDownloadUrl,
+  deleteEvidence,
+  triggerGraphIngest,
+  retryEvidence,
+} from '../api/client';
 import './EvidenceDetail.css';
+
+function formatBytes(bytes) {
+  if (!bytes || bytes === 0) return '—';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
+}
 
 export default function EvidenceDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { notify } = useToast();
+
   const [evidence, setEvidence] = useState(null);
   const [jsonData, setJsonData] = useState(null);
+  const [textContent, setTextContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [activeTab, setActiveTab] = useState('transcript');
+  const [expandedChunks, setExpandedChunks] = useState(() => new Set());
+  const [copiedKey, setCopiedKey] = useState('');
+
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [textContent, setTextContent] = useState('');
+  const [isReingesting, setIsReingesting] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
 
-  useEffect(() => {
-    loadEvidence();
-    const interval = setInterval(loadEvidence, 4000);
-    return () => clearInterval(interval);
-  }, [id]);
-
-  async function loadEvidence() {
+  const loadEvidence = useCallback(async () => {
     try {
       const data = await getEvidence(id);
       setEvidence(data);
+      setError('');
 
       if (data.status === 'COMPLETED') {
         try {
           const json = await getEvidenceJson(id);
           setJsonData(json);
         } catch {
-          /* JSON not available yet */
+          /* processed JSON may not be ready yet */
         }
       }
-      
+
       if (data.file_type === 'text') {
         try {
           const res = await fetch(getEvidenceDownloadUrl(id));
@@ -42,337 +77,542 @@ export default function EvidenceDetail() {
             setTextContent(text);
           }
         } catch (e) {
-          console.error("Failed to fetch text content for preview", e);
+          console.error('Failed to fetch text preview:', e);
         }
       }
-
     } catch (err) {
-      setError('Evidence not found');
+      setError('Evidence record not found or API unreachable.');
       console.error(err);
     } finally {
       setLoading(false);
     }
+  }, [id]);
+
+  useEffect(() => {
+    loadEvidence();
+    const interval = setInterval(loadEvidence, 4000);
+    return () => clearInterval(interval);
+  }, [loadEvidence]);
+
+  async function handleCopy(key, value, label) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      notify(`Copied ${label} to clipboard.`, 'info', 2500);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800);
+    } catch {
+      notify('Clipboard unavailable in this browser context.', 'error');
+    }
+  }
+
+  async function handleReingestGraph() {
+    setIsReingesting(true);
+    try {
+      await triggerGraphIngest(id);
+      notify('Graph ingestion queued — Celery will extract entities and claims into Neo4j.', 'success');
+    } catch (err) {
+      console.error(err);
+      notify('Failed to queue graph ingestion. Check Celery worker status.', 'error');
+    } finally {
+      setIsReingesting(false);
+    }
+  }
+
+  async function handleRetry() {
+    setIsRetrying(true);
+    try {
+      await retryEvidence(id);
+      notify('Re-queued evidence for pipeline processing.', 'success');
+      await loadEvidence();
+    } catch (err) {
+      console.error(err);
+      notify(`Retry failed: ${err.message}`, 'error');
+    } finally {
+      setIsRetrying(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    setIsDeleting(true);
+    try {
+      await deleteEvidence(id);
+      setShowDeleteDialog(false);
+      notify(`Deleted ${evidence?.file_name || 'evidence'} across storage, PostgreSQL, and Neo4j.`, 'success');
+      navigate('/files');
+    } catch (err) {
+      console.error(err);
+      notify('Failed to delete evidence record.', 'error');
+      setIsDeleting(false);
+    }
+  }
+
+  function toggleChunk(chunkKey) {
+    setExpandedChunks((prev) => {
+      const next = new Set(prev);
+      if (next.has(chunkKey)) next.delete(chunkKey);
+      else next.add(chunkKey);
+      return next;
+    });
   }
 
   if (loading) {
     return (
-      <div className="empty-state">
-        <div className="spinner" style={{ width: 32, height: 32, margin: '0 auto' }}></div>
-        <p style={{ marginTop: 16 }}>Loading evidence...</p>
+      <div className="panel" style={{ padding: 24 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="skeleton-line" style={{ width: '40%', height: 22 }} />
+          <div className="skeleton-block" style={{ height: 340 }} />
+        </div>
       </div>
     );
   }
 
   if (error || !evidence) {
     return (
-      <div className="empty-state">
-        <div className="icon">⚠️</div>
-        <h3>{error || 'Evidence not found'}</h3>
-        <button className="btn btn-secondary" onClick={() => navigate('/files')}>
-          ← Back to Files
-        </button>
+      <div className="panel">
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <IconAlert size={28} />
+          </div>
+          <h3>{error || 'Evidence not found'}</h3>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/files')} style={{ marginTop: 8 }}>
+            <IconArrowLeft size={14} />
+            <span>Back to Evidence Vault</span>
+          </button>
+        </div>
       </div>
     );
   }
 
   const content = jsonData?.content || '';
+  const chunks = Array.isArray(jsonData?.chunks) ? jsonData.chunks : [];
+  const entities = Array.isArray(jsonData?.entities) ? jsonData.entities : [];
+  const claims = Array.isArray(jsonData?.claims) ? jsonData.claims : [];
   const downloadUrl = getEvidenceDownloadUrl(id);
 
-  async function handleDelete() {
-    if (!window.confirm("Are you sure you want to permanently delete this evidence? This action cannot be undone.")) return;
-    
-    setIsDeleting(true);
-    try {
-      await deleteEvidence(id);
-      navigate('/files');
-    } catch (err) {
-      console.error(err);
-      alert('Failed to delete evidence');
-      setIsDeleting(false);
-    }
-  }
-
-  async function handleReingestGraph() {
-    try {
-      await triggerGraphIngest(id);
-      alert('Graph ingestion task enqueued successfully! Celery is building the knowledge graph connections.');
-    } catch (err) {
-      console.error(err);
-      alert('Failed to trigger graph ingestion.');
-    }
-  }
-
-  const renderMediaFrame = () => {
+  function renderMediaFrame() {
     const type = evidence.file_type;
     const mime = evidence.source_mime_type;
 
     if (type === 'pdf') {
       return (
-        <object data={downloadUrl} type={mime} className="media-viewer">
-          <div className="media-viewer-center flex-col">
-            <p>Your browser does not support viewing this file inline.</p>
-            <a href={downloadUrl} className="btn btn-primary" style={{ marginTop: 16 }}>
-              Download File
+        <object data={downloadUrl} type={mime || 'application/pdf'} className="media-viewer">
+          <div className="media-fallback">
+            <p>Inline PDF preview is not supported in this browser.</p>
+            <a href={downloadUrl} className="btn btn-primary btn-sm">
+              <IconDownload size={14} />
+              <span>Download Original PDF</span>
             </a>
           </div>
         </object>
       );
     }
+
     if (type === 'text') {
       return (
-        <div className="media-text-preview" style={{ padding: '20px', width: '100%', height: '100%', overflowY: 'auto', background: 'var(--bg-default)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', fontSize: '0.85rem', fontFamily: 'var(--font-mono)' }}>
-          {textContent || 'Loading text preview...'}
-        </div>
+        <pre className="media-text-preview mono">
+          {textContent || 'Loading plain-text preview...'}
+        </pre>
       );
     }
-    if (type === 'document' || type === 'spreadsheet') {
+
+    if (type === 'document' || type === 'spreadsheet' || type === 'email') {
       return (
-        <div className="media-text-preview" style={{ padding: '20px', width: '100%', height: '100%', overflowY: 'auto', background: 'var(--bg-default)', color: 'var(--text-primary)' }}>
-          <div style={{ marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Document Extracted Preview</span>
-            <a href={downloadUrl} className="btn btn-primary btn-sm">Download Original</a>
-          </div>
-          <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', lineHeight: '1.6' }}>
-            {content || 'Extracting document content...'}
+        <div className="media-doc-preview">
+          <div className="media-doc-body">
+            {content || 'Extracting structured text content...'}
           </div>
         </div>
       );
     }
+
     if (type === 'photo') {
       return (
-        <div className="media-viewer-center">
+        <div className="media-center">
           <img src={downloadUrl} alt={evidence.file_name} className="media-photo" />
         </div>
       );
     }
+
     if (type === 'audio') {
       return (
-        <div className="media-viewer-center">
+        <div className="media-center">
           <audio controls src={downloadUrl} className="media-audio" />
         </div>
       );
     }
+
     if (type === 'video') {
       return (
-        <div className="media-viewer-center">
+        <div className="media-center">
           <video controls src={downloadUrl} className="media-video" />
         </div>
       );
     }
 
-    // Default fallback
     return (
-      <div className="media-viewer-center flex-col">
-        <div className="icon" style={{ fontSize: '3rem', marginBottom: 16 }}>📎</div>
-        <p>No preview available for this file type.</p>
-        <a href={downloadUrl} className="btn btn-primary" style={{ marginTop: 16 }}>
-          Download Original File
+      <div className="media-fallback">
+        <FileTypeIcon type={type} size={28} />
+        <p>No inline preview available for this format.</p>
+        <a href={downloadUrl} className="btn btn-primary btn-sm">
+          <IconDownload size={14} />
+          <span>Download Original</span>
         </a>
       </div>
     );
-  };
+  }
 
   return (
-    <div className="animate-in detail-page-wrapper">
-      <div className="detail-header-compact">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-16">
-            <button className="btn btn-ghost btn-icon" onClick={() => navigate('/files')}>
-              ←
-            </button>
-            <div>
-              <h1 className="detail-title">{evidence.file_name}</h1>
-              <div className="flex items-center gap-12 mt-4">
-                <span className="type-tag">{evidence.file_type}</span>
-                <StatusBadge status={evidence.status} />
-                <span className="text-xs text-muted">ID: {evidence.id}</span>
-              </div>
+    <div className="detail-page">
+      <header className="page-header detail-header">
+        <div className="detail-header-left">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => navigate('/files')}
+            aria-label="Back to Evidence Vault"
+          >
+            <IconArrowLeft size={14} />
+            <span>Vault</span>
+          </button>
+          <div className="detail-title-wrap">
+            <h1 className="truncate" title={evidence.file_name}>
+              {evidence.file_name}
+            </h1>
+            <div className="detail-submeta">
+              <span className="format-tag">
+                <FileTypeIcon type={evidence.file_type} size={13} />
+                <span>{evidence.file_type}</span>
+              </span>
+              <StatusBadge status={evidence.status} />
+              <span className="mono muted" style={{ fontSize: '0.75rem' }}>
+                ID {evidence.id.slice(0, 8)}
+              </span>
             </div>
-          </div>
-          <div className="flex gap-12">
-            {evidence.status === 'COMPLETED' && (
-              <button
-                className="btn btn-sm"
-                onClick={handleReingestGraph}
-                style={{
-                  background: 'var(--accent-cyan-dim)',
-                  color: 'var(--accent-cyan)',
-                  border: '1px solid var(--border-default)',
-                }}
-              >
-                Re-ingest Graph
-              </button>
-            )}
-            <button 
-              className="btn btn-sm" 
-              onClick={handleDelete}
-              disabled={isDeleting}
-              style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.2)' }}
-            >
-              {isDeleting ? 'Deleting...' : 'Delete Evidence'}
-            </button>
           </div>
         </div>
-        {(evidence.status === 'PROCESSING' || evidence.status === 'PENDING') && (
-          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-            <div className="flex items-center justify-between text-xs" style={{ marginBottom: 6 }}>
-              <span style={{ color: 'var(--accent-cyan)' }}>{evidence.stage || 'Processing...'}</span>
-              <span className="font-mono" style={{ color: 'var(--accent-cyan)' }}>{evidence.progress ?? 0}%</span>
-            </div>
-            <div style={{ height: 6, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${Math.max(evidence.progress ?? 5, 5)}%`,
-                  height: '100%',
-                  background: 'var(--accent-cyan)',
-                  transition: 'width 0.3s ease',
-                }}
-              />
-            </div>
-            <div className="flex items-center gap-8" style={{ marginTop: 6 }}>
-              {[
-                { label: 'Parse', min: 1, done: 50 },
-                { label: 'LLM', min: 51, done: 85 },
-                { label: 'Embed', min: 86, done: 94 },
-                { label: 'Neo4j', min: 95, done: 100 },
-              ].map((s, i, arr) => {
-                const p = evidence.progress ?? 0;
-                const isDone = p >= s.done;
-                const isActive = !isDone && p >= s.min;
-                const color = isDone ? 'var(--status-completed)' : isActive ? 'var(--accent-cyan)' : 'var(--text-muted)';
-                return (
-                  <span key={s.label} className="text-xs font-mono" style={{ color, opacity: isDone || isActive ? 1 : 0.45 }}>
-                    {isDone ? '✓' : isActive ? '●' : '○'} {s.label}{i < arr.length - 1 ? ' →' : ''}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        )}
-        {evidence.status === 'FAILED' && (
-          <div
-            className="flex items-center justify-between gap-12 text-xs"
-            style={{
-              marginTop: 10,
-              padding: '8px 12px',
-              borderRadius: 6,
-              background: 'rgba(239, 68, 68, 0.1)',
-              color: 'var(--status-failed)',
-            }}
+
+        <div className="page-header-actions">
+          {evidence.status === 'COMPLETED' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  navigate(`/orchestrator?q=${encodeURIComponent(evidence.file_name)}`)
+                }
+              >
+                <IconOrchestrator size={14} />
+                <span>View in Graph</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-accent btn-sm"
+                disabled={isReingesting}
+                onClick={handleReingestGraph}
+              >
+                <span>{isReingesting ? 'Queuing...' : 'Re-ingest Graph'}</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            onClick={() => setShowDeleteDialog(true)}
+            disabled={isDeleting}
           >
-            <div><strong>Error:</strong> {evidence.error || 'Processing failed (see worker logs)'}</div>
+            <IconTrash size={14} />
+            <span>Delete</span>
+          </button>
+        </div>
+      </header>
+
+      {(evidence.status === 'PROCESSING' || evidence.status === 'PENDING') && (
+        <section className="panel detail-pipeline-panel" aria-label="Live pipeline progress">
+          <PipelineProgress progress={evidence.progress ?? 0} stage={evidence.stage} />
+        </section>
+      )}
+
+      {evidence.status === 'FAILED' && (
+        <div className="notice-banner notice-error" role="alert" style={{ marginBottom: 18 }}>
+          <div className="flex items-center gap-8" style={{ minWidth: 0 }}>
+            <IconAlert size={16} />
+            <span>
+              <strong>Processing failed:</strong>{' '}
+              {evidence.error || 'Processing failed (inspect Processing Queue worker logs for details).'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={isRetrying}
+            onClick={handleRetry}
+          >
+            <IconRefresh size={13} />
+            <span>{isRetrying ? 'Retrying...' : 'Retry Processing'}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="detail-split">
+        {/* Left Pane: Original Exhibit */}
+        <section className="panel detail-pane" aria-label="Original exhibit preview">
+          <div className="panel-header">
+            <h2 className="panel-title">Original Exhibit</h2>
+            <a href={downloadUrl} className="btn btn-ghost btn-sm" download={evidence.file_name}>
+              <IconDownload size={14} />
+              <span>Download</span>
+            </a>
+          </div>
+          <div className="detail-media-body">{renderMediaFrame()}</div>
+        </section>
+
+        {/* Right Pane: Tabbed Analysis */}
+        <section className="panel detail-pane" aria-label="Normalized analysis and metadata">
+          <div className="detail-tabs" role="tablist" aria-label="Evidence analysis sections">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ flexShrink: 0 }}
-              onClick={async () => {
-                try {
-                  await retryEvidence(id);
-                  loadEvidence();
-                } catch (err) {
-                  alert('Retry failed: ' + err.message);
-                }
-              }}
+              role="tab"
+              aria-selected={activeTab === 'transcript'}
+              className={`detail-tab ${activeTab === 'transcript' ? 'detail-tab-active' : ''}`}
+              onClick={() => setActiveTab('transcript')}
             >
-              ↻ Retry
+              Transcript
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'chunks'}
+              className={`detail-tab ${activeTab === 'chunks' ? 'detail-tab-active' : ''}`}
+              onClick={() => setActiveTab('chunks')}
+            >
+              <span>Chunks</span>
+              <span className="tab-count mono">{chunks.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'extracted'}
+              className={`detail-tab ${activeTab === 'extracted' ? 'detail-tab-active' : ''}`}
+              onClick={() => setActiveTab('extracted')}
+            >
+              <span>Entities &amp; Claims</span>
+              <span className="tab-count mono">{entities.length + claims.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'metadata'}
+              className={`detail-tab ${activeTab === 'metadata' ? 'detail-tab-active' : ''}`}
+              onClick={() => setActiveTab('metadata')}
+            >
+              Metadata
             </button>
           </div>
-        )}
-      </div>
 
-      <div className="detail-split-layout">
-        {/* Left Pane - Media Frame */}
-        <div className="media-pane">
-          <div className="pane-header">
-            <h3>MEDIA FRAME</h3>
-          </div>
-          <div className="media-content">
-            {renderMediaFrame()}
-          </div>
-        </div>
-
-        {/* Right Pane - Analysis & Metadata */}
-        <div className="analysis-pane">
-          <div className="pane-header">
-            <h3>ANALYSIS RESULTS & METADATA</h3>
-          </div>
-          <div className="analysis-content">
-            
-            {/* Semantic Chunks */}
-            <div className="analysis-section">
-              <h4 className="section-label">SEMANTIC CHUNKS</h4>
-              {evidence.status === 'COMPLETED' ? (
-                jsonData?.chunks && jsonData.chunks.length > 0 ? (
-                  <div className="mock-chunks" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {jsonData.chunks.map((chunk, idx) => (
-                      <div key={chunk.chunk_id || idx} className="mock-chunk" style={{ padding: '8px 12px', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '6px' }}>
-                        <div style={{ marginBottom: '4px', fontSize: '0.8rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
-                          Chunk {idx + 1}
-                        </div>
-                        <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                          {chunk.text ? (chunk.text.length > 100 ? chunk.text.substring(0, 100) + '...' : chunk.text) : 'Empty chunk'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+          <div className="detail-tab-panel" role="tabpanel">
+            {activeTab === 'transcript' && (
+              <div className="transcript-view">
+                {evidence.status !== 'COMPLETED' ? (
+                  <p className="muted">Extraction is currently in progress. This view refreshes automatically.</p>
+                ) : content ? (
+                  <>
+                    <div className="transcript-bar">
+                      <span className="mono muted" style={{ fontSize: '0.75rem' }}>
+                        {content.length.toLocaleString()} CHARS · {content.trim().split(/\s+/).length.toLocaleString()} WORDS
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleCopy('transcript', content, 'transcript text')}
+                      >
+                        {copiedKey === 'transcript' ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                        <span>{copiedKey === 'transcript' ? 'Copied' : 'Copy Text'}</span>
+                      </button>
+                    </div>
+                    <div className="transcript-text">{content}</div>
+                  </>
                 ) : (
-                  <p className="text-muted text-sm italic">No semantic chunks extracted.</p>
-                )
-              ) : (
-                <p className="text-muted text-sm italic">Processing semantic chunks...</p>
-              )}
-            </div>
-
-            {/* Transcribed Text */}
-            <div className="analysis-section">
-              <h4 className="section-label">TRANSCRIBED TEXT</h4>
-              <div className="transcribed-box">
-                {evidence.status === 'COMPLETED' ? (
-                  content ? (
-                    <div className="content-body text-sm">{content}</div>
-                  ) : (
-                    <p className="text-muted text-sm italic">No text extracted.</p>
-                  )
-                ) : (
-                  <p className="text-muted text-sm italic">Extraction in progress...</p>
+                  <p className="muted">No text or transcription was extracted for this file.</p>
                 )}
               </div>
-            </div>
+            )}
 
-            {/* Document Metadata */}
-            <div className="analysis-section">
-              <h4 className="section-label">DOCUMENT METADATA</h4>
-              <div className="metadata-box">
-                <MetaRow label="Filename" value={evidence.file_name} />
-                <MetaRow label="File Size" value={formatBytes(jsonData?.file_size_bytes)} />
-                <MetaRow label="Uploaded" value={new Date(evidence.uploaded_at).toLocaleString()} />
-                <MetaRow label="SHA-256 Hash" value={evidence.file_hash.slice(0, 16) + '...'} mono />
-                <MetaRow label="Analysis Status" value={<StatusBadge status={evidence.status} />} raw />
+            {activeTab === 'chunks' && (
+              <div className="chunks-view">
+                {evidence.status !== 'COMPLETED' ? (
+                  <p className="muted">Semantic chunking is in progress.</p>
+                ) : chunks.length === 0 ? (
+                  <p className="muted">No semantic chunks recorded in the normalized JSON.</p>
+                ) : (
+                  chunks.map((chunk, idx) => {
+                    const key = chunk.chunk_id || `chunk-${idx}`;
+                    const text = chunk.text || '';
+                    const isLong = text.length > 220;
+                    const expanded = expandedChunks.has(key);
+                    return (
+                      <article key={key} className="chunk-item">
+                        <div className="chunk-head">
+                          <span className="mono chunk-id">CHUNK {String(idx + 1).padStart(2, '0')}</span>
+                          <span className="mono muted" style={{ fontSize: '0.72rem' }}>
+                            {text.length} CHARS
+                          </span>
+                        </div>
+                        <p className="chunk-body">
+                          {expanded || !isLong ? text : `${text.slice(0, 220)}...`}
+                        </p>
+                        {isLong && (
+                          <button
+                            type="button"
+                            className="chunk-toggle-btn"
+                            onClick={() => toggleChunk(key)}
+                          >
+                            {expanded ? 'Collapse chunk' : 'Expand full chunk'}
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
               </div>
-            </div>
+            )}
 
+            {activeTab === 'extracted' && (
+              <div className="extracted-view">
+                {entities.length === 0 && claims.length === 0 ? (
+                  <div className="extracted-empty">
+                    <p className="muted">
+                      No inline entity or claim list is stored in this file&apos;s normalized JSON. Entities and claims extracted by the local LLM are indexed in Neo4j.
+                    </p>
+                    {evidence.status === 'COMPLETED' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          navigate(`/orchestrator?q=${encodeURIComponent(evidence.file_name)}`)
+                        }
+                        style={{ marginTop: 12 }}
+                      >
+                        <IconOrchestrator size={14} />
+                        <span>Inspect Document Subgraph in Orchestrator</span>
+                        <IconArrowRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {entities.length > 0 && (
+                      <div className="extracted-block">
+                        <h3 className="extracted-heading">Entities ({entities.length})</h3>
+                        <div className="entity-pill-list">
+                          {entities.map((ent, idx) => (
+                            <button
+                              key={`${ent.name || idx}-${idx}`}
+                              type="button"
+                              className="entity-chip"
+                              onClick={() =>
+                                navigate(`/orchestrator?q=${encodeURIComponent(ent.name)}`)
+                              }
+                            >
+                              <span>{ent.name}</span>
+                              {ent.type && <span className="mono muted">{ent.type}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {claims.length > 0 && (
+                      <div className="extracted-block">
+                        <h3 className="extracted-heading">Claims ({claims.length})</h3>
+                        <div className="claims-list">
+                          {claims.map((claim, idx) => (
+                            <div key={idx} className="claim-row">
+                              <div className="claim-text">
+                                {claim.claim_text ||
+                                  `${claim.subject || ''} ${claim.predicate || ''} ${claim.object || ''}`.trim()}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'metadata' && (
+              <div className="metadata-view">
+                <dl className="meta-ledger">
+                  <div className="meta-item">
+                    <dt>Filename</dt>
+                    <dd>{evidence.file_name}</dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>Format / MIME</dt>
+                    <dd className="mono">
+                      {evidence.file_type} ({evidence.source_mime_type || 'unknown'})
+                    </dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>File Size</dt>
+                    <dd className="mono">{formatBytes(jsonData?.file_size_bytes)}</dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>Ingested At</dt>
+                    <dd className="mono">{new Date(evidence.uploaded_at).toLocaleString()}</dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>Status</dt>
+                    <dd>
+                      <StatusBadge status={evidence.status} />
+                    </dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>Evidence ID</dt>
+                    <dd className="meta-copy-row">
+                      <code className="mono">{evidence.id}</code>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label="Copy evidence ID"
+                        onClick={() => handleCopy('id', evidence.id, 'evidence ID')}
+                      >
+                        {copiedKey === 'id' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                      </button>
+                    </dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>SHA-256 Digest</dt>
+                    <dd className="meta-copy-row">
+                      <code className="mono meta-hash-full">{evidence.file_hash}</code>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label="Copy SHA-256 digest"
+                        onClick={() => handleCopy('hash', evidence.file_hash, 'SHA-256 digest')}
+                      >
+                        {copiedKey === 'hash' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            )}
           </div>
-        </div>
+        </section>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteDialog}
+        title="Delete Evidence Permanently"
+        description={`Deleting "${evidence.file_name}" cascades across file storage, PostgreSQL metadata, and Neo4j graph nodes. This action cannot be undone.`}
+        confirmLabel="Delete Evidence"
+        destructive
+        busy={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setShowDeleteDialog(false)}
+      />
     </div>
   );
-}
-
-function MetaRow({ label, value, mono = false, raw = false }) {
-  return (
-    <div className="meta-row">
-      <span className="meta-label">{label}</span>
-      <span className={`meta-value ${mono ? 'text-mono' : ''}`}>
-        {raw ? value : (value ?? '—')}
-      </span>
-    </div>
-  );
-}
-
-function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return '—';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }

@@ -1,0 +1,103 @@
+.queue-idle-row {
+  padding: 26px 18px;
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.task-row {
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-row:last-child {
+  border-bottom: none;
+}
+
+.task-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.task-file-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.task-file-icon {
+  color: var(--platform-blue);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.task-filename {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.task-stage {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.task-pct {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--platform-blue);
+}
+
+.task-progress-track {
+  height: 6px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: var(--platform-blue);
+  transition: width var(--dur-normal) var(--ease-out);
+}
+
+.log-console {
+  background: var(--rail-bg);
+  color: var(--console-ink);
+  padding: 14px 16px;
+  font-size: 0.78rem;
+  line-height: 1.7;
+  min-height: 220px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.log-placeholder {
+  color: var(--console-muted);
+}
+
+.log-line {
+  display: flex;
+  gap: 14px;
+  white-space: pre;
+}
+
+.log-line-num {
+  color: var(--console-num);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.log-line-text {
+  color: var(--console-text);
+}
