@@ -36,3 +36,6 @@ upload test
 
 # ── Local design tool cache & review screenshots ──
 .impeccable/
+
+# ── Test Datasets (keep generated evaluation reports out of git) ──
+datasets/eval_reports/
