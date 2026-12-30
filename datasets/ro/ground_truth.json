@@ -1,0 +1,157 @@
+{
+  "dataset_id": "hexi-pharma-micro-ro",
+  "language": "ro",
+  "expected_entities": [
+    { "name": "Hexi Pharma", "aliases": ["SC Hexi Pharma CO SRL", "Hexi Pharma Co"], "type": "Organization" },
+    { "name": "Dan Condrea", "aliases": ["Dan Alexandru Condrea"], "type": "Person" },
+    { "name": "Flori Dinu", "aliases": ["Flori Dinu"], "type": "Person" },
+    { "name": "Patriciu Achimaș-Cadariu", "aliases": ["Patriciu Achimas-Cadariu", "Achimaș-Cadariu"], "type": "Person" },
+    { "name": "Ministerul Sănătății", "aliases": ["Ministerul Sanatatii"], "type": "Organization" },
+    { "name": "ICECHIM", "aliases": ["Institutul Național de Cercetare-Dezvoltare pentru Chimie și Petrochimie"], "type": "Organization" },
+    { "name": "Parchetul General", "aliases": ["Parchetul de pe lângă Înalta Curte de Casație și Justiție", "PÎCCJ"], "type": "Organization" },
+    { "name": "DNA", "aliases": ["Direcția Națională Anticorupție", "Directia Nationala Anticoruptie"], "type": "Organization" },
+    { "name": "CPS Chemical", "aliases": ["CPS Chemical & Pharmaceutical Solutions", "CPS Chemical & Pharmaceutical Solutions LTD"], "type": "Organization" },
+    { "name": "Institutul Oncologic din Cluj", "aliases": ["Institutul Oncologic Prof. Dr. Ion Chiricuță", "IOCN"], "type": "Organization" },
+    { "name": "Miron Victor Panaitescu", "aliases": ["Miron Panaitescu"], "type": "Person" },
+    { "name": "Cipru", "aliases": ["Cyprus"], "type": "Location" },
+    { "name": "București", "aliases": ["Bucuresti"], "type": "Location" }
+  ],
+  "expected_triples": [
+    {
+      "subject": "Dan Condrea",
+      "predicate": "DETINE",
+      "object": "Hexi Pharma",
+      "valid_from": "1994-01-01",
+      "valid_to": "2016-05-22",
+      "supporting_files": [
+        "05_rise_project_offshore_cipru_2016_05_04.txt",
+        "10_dna_trimitere_judecata_evaziune_2018_12_03.eml",
+        "11_sinteza_cronologica_criza_dezinfectantilor.docx"
+      ]
+    },
+    {
+      "subject": "Flori Dinu",
+      "predicate": "DIRECTOR_GENERAL_AL",
+      "object": "Hexi Pharma",
+      "valid_from": "2010-01-01",
+      "valid_to": "2016-05-11",
+      "supporting_files": [
+        "09_parchetul_general_trimitere_judecata_2017_03_06.txt",
+        "10_dna_trimitere_judecata_evaziune_2018_12_03.eml"
+      ]
+    },
+    {
+      "subject": "Patriciu Achimaș-Cadariu",
+      "predicate": "MINISTRU_AL",
+      "object": "Ministerul Sănătății",
+      "valid_from": "2015-11-17",
+      "valid_to": "2016-05-09",
+      "supporting_files": [
+        "04_ms_teste_initiale_425_procent_2016_05_04.txt",
+        "06_institutul_oncologic_cluj_contracte_hexi_2016_05_04.txt",
+        "11_sinteza_cronologica_criza_dezinfectantilor.docx"
+      ]
+    },
+    {
+      "subject": "Hexi Pharma",
+      "predicate": "A_INCHEIAT_CONTRACTE_CU",
+      "object": "Institutul Oncologic din Cluj",
+      "valid_from": "2012-01-01",
+      "valid_to": "2016-05-01",
+      "supporting_files": [
+        "06_institutul_oncologic_cluj_contracte_hexi_2016_05_04.txt"
+      ]
+    },
+    {
+      "subject": "Hexi Pharma",
+      "predicate": "A_ACHIZITIONAT_PRIN",
+      "object": "CPS Chemical",
+      "valid_from": "2012-01-01",
+      "valid_to": "2016-05-01",
+      "supporting_files": [
+        "05_rise_project_offshore_cipru_2016_05_04.txt",
+        "10_dna_trimitere_judecata_evaziune_2018_12_03.eml"
+      ]
+    },
+    {
+      "subject": "Parchetul General",
+      "predicate": "A_TRIMIS_IN_JUDECATA",
+      "object": "Hexi Pharma",
+      "valid_from": "2017-03-06",
+      "valid_to": null,
+      "supporting_files": ["09_parchetul_general_trimitere_judecata_2017_03_06.txt"]
+    },
+    {
+      "subject": "DNA",
+      "predicate": "A_TRIMIS_IN_JUDECATA",
+      "object": "Hexi Pharma",
+      "valid_from": "2018-12-03",
+      "valid_to": null,
+      "supporting_files": ["10_dna_trimitere_judecata_evaziune_2018_12_03.eml"]
+    }
+  ],
+  "expected_contradictions": [
+    {
+      "id": "ro-conflict-1",
+      "topic": "Conformitatea dezinfectanților Hexi Pharma — teste inițiale 4,25% vs. analize ICECHIM",
+      "supporting_claim_files": [
+        "04_ms_teste_initiale_425_procent_2016_05_04.txt",
+        "03_hexi_pharma_oprirea_productiei_2016_04_28.txt"
+      ],
+      "contradicting_claim_files": [
+        "07_icechim_rezultate_diluare_10x_2016_05_11.txt",
+        "09_parchetul_general_trimitere_judecata_2017_03_06.txt",
+        "12_scan_comunicat_icechim_hexi_2016.png"
+      ],
+      "description": "Pe 4 mai 2016 Ministerul Sănătății a anunțat că doar 4,25% dintre testele din spitale au fost neconforme, în timp ce analizele chimice ICECHIM (11 mai 2016) și rechizitoriul Parchetului General au confirmat diluarea substanțelor active de până la 10 ori."
+    },
+    {
+      "id": "ro-conflict-2",
+      "topic": "Poziția corporativă Hexi Pharma (aprilie 2016 vs. 11 mai 2016)",
+      "supporting_claim_files": ["03_hexi_pharma_oprirea_productiei_2016_04_28.txt"],
+      "contradicting_claim_files": [
+        "08_hexi_pharma_inchidere_fabrica_scuze_2016_05_11.txt",
+        "07_icechim_rezultate_diluare_10x_2016_05_11.txt"
+      ],
+      "description": "Hexi Pharma a susținut inițial că produsele sale respectau normele sanitare, dar la 11 mai 2016, după publicarea rezultatelor ICECHIM, a anunțat închiderea fabricii și și-a cerut scuze public."
+    }
+  ],
+  "benchmark_queries": [
+    {
+      "id": "ro-q1",
+      "entity_name": "Hexi Pharma",
+      "investigation_date": "2019-01-01",
+      "min_expected_docs": 5,
+      "expected_keywords": ["ICECHIM", "diluate", "spitale", "Condrea"]
+    },
+    {
+      "id": "ro-q2",
+      "entity_name": "Dan Condrea",
+      "investigation_date": "2016-08-01",
+      "min_expected_docs": 3,
+      "expected_keywords": ["Hexi Pharma", "offshore", "Cipru"]
+    },
+    {
+      "id": "ro-q3",
+      "entity_name": "Flori Dinu",
+      "investigation_date": "2019-01-01",
+      "min_expected_docs": 2,
+      "expected_keywords": ["Parchetul General", "judecată", "Hexi Pharma"]
+    },
+    {
+      "id": "ro-q4",
+      "entity_name": "Patriciu Achimaș-Cadariu",
+      "investigation_date": "2016-05-05",
+      "min_expected_docs": 2,
+      "expected_keywords": ["Ministerul Sănătății", "Cluj", "contracte"],
+      "notes": "Interogare bi-temporală ancorată înainte de demisia din 9 mai 2016."
+    },
+    {
+      "id": "ro-q5",
+      "entity_name": "ICECHIM",
+      "investigation_date": "2017-06-01",
+      "min_expected_docs": 2,
+      "expected_keywords": ["neconforme", "diluate", "Hexi Pharma"]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+entity_name,entity_type,controller,parent_entity,role,valid_from,valid_to,restatement_net_income_impact_usd_m,source_filing
+"Chewco Investments, L.P.",Organization,Michael Kopper; Andrew S. Fastow,Enron Corp,Off-balance-sheet SPE used to buy out CalPERS stake in JEDI without consolidation,1997-11-01,2001-03-31,-405,SEC Form 8-K (2001-11-08) & SEC LR-17762
+"LJM Cayman, L.P. (LJM1)",Organization,Andrew S. Fastow,Enron Corp,Related-party partnership run by Enron CFO to hedge Rhythms NetConnections stock,1999-06-01,2001-07-31,-95,SEC Form 8-K (2001-11-08) & SEC LR-17762
+"LJM2 Co-Investment, L.P. (LJM2)",Organization,Andrew S. Fastow,Enron Corp,Second CFO-controlled SPE financing Raptor hedges and quarter-end asset sales,1999-10-01,2001-07-31,-86,SEC LR-17762 & SEC Complaint comp18776
+"Southampton Place, L.P.",Organization,Andrew S. Fastow; Michael Kopper,LJM1,Secret entity routing $19M in unauthorized kickbacks to Fastow and Enron insiders,2000-03-01,2001-10-24,-19,SEC LR-17762 (2002-10-02)
+Raptor I–IV (Talon / Timberwolf / Porcupine / Bobcat),Organization,Andrew S. Fastow; Richard A. Causey; Jeffrey K. Skilling,Enron Corp,Four SPEs backed by Enron stock to conceal >$1B in merchant investment losses,2000-04-01,2001-09-30,-710,SEC Complaint comp18776 & Watkins Memo (2001-08-15)
+JEDI (Joint Energy Development Investments),Organization,Enron Corp; CalPERS; Chewco,Enron Corp,Joint venture retroactively consolidated in Nov 2001 restatement,1993-06-01,2001-11-08,-405,SEC Form 8-K (2001-11-08)
+Arthur Andersen LLP,Organization,David Duncan (Lead Engagement Partner),External Auditor for Enron Corp,External auditor that approved SPE structures before restatement and later collapsed,1985-01-01,2002-01-17,0,SEC Form 8-K (2001-11-08) & CHRG-107hhrg77991

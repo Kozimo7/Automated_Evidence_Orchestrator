@@ -1,0 +1,145 @@
+{
+  "dataset_id": "enron-scandal-micro-en",
+  "language": "en",
+  "expected_entities": [
+    { "name": "Enron Corp", "aliases": ["Enron", "Enron Corporation"], "type": "Organization" },
+    { "name": "Kenneth L. Lay", "aliases": ["Kenneth Lay", "Ken Lay"], "type": "Person" },
+    { "name": "Jeffrey K. Skilling", "aliases": ["Jeffrey Skilling", "Jeff Skilling"], "type": "Person" },
+    { "name": "Andrew S. Fastow", "aliases": ["Andrew Fastow", "Andy Fastow"], "type": "Person" },
+    { "name": "Richard A. Causey", "aliases": ["Richard Causey", "Rick Causey"], "type": "Person" },
+    { "name": "Sherron Watkins", "aliases": ["Sherron S. Watkins"], "type": "Person" },
+    { "name": "Michael Kopper", "aliases": ["Michael J. Kopper"], "type": "Person" },
+    { "name": "LJM1", "aliases": ["LJM Cayman", "LJM Cayman, L.P."], "type": "Organization" },
+    { "name": "LJM2", "aliases": ["LJM2 Co-Investment", "LJM2 Co-Investment, L.P."], "type": "Organization" },
+    { "name": "Chewco", "aliases": ["Chewco Investments", "Chewco Investments, L.P."], "type": "Organization" },
+    { "name": "Raptor", "aliases": ["Raptor I", "Raptor SPEs", "Talon"], "type": "Organization" },
+    { "name": "Arthur Andersen", "aliases": ["Arthur Andersen LLP", "Andersen"], "type": "Organization" },
+    { "name": "Securities and Exchange Commission", "aliases": ["SEC"], "type": "Organization" },
+    { "name": "Houston", "aliases": ["Houston, Texas"], "type": "Location" }
+  ],
+  "expected_triples": [
+    {
+      "subject": "Andrew S. Fastow",
+      "predicate": "EMPLOYED_BY",
+      "object": "Enron Corp",
+      "valid_from": "1998-03-01",
+      "valid_to": "2001-10-24",
+      "supporting_files": ["01_sec_complaint_lay_skilling_causey.pdf", "02_sec_litigation_fastow_lr17762.txt", "06_sec_edgar_enron_restatement_8k.txt"]
+    },
+    {
+      "subject": "Andrew S. Fastow",
+      "predicate": "CONTROLLED",
+      "object": "LJM1",
+      "valid_from": "1999-06-01",
+      "valid_to": "2001-07-31",
+      "supporting_files": ["02_sec_litigation_fastow_lr17762.txt", "06_sec_edgar_enron_restatement_8k.txt", "10_enron_spe_restatement_summary.csv"]
+    },
+    {
+      "subject": "Andrew S. Fastow",
+      "predicate": "CONTROLLED",
+      "object": "LJM2",
+      "valid_from": "1999-10-01",
+      "valid_to": "2001-07-31",
+      "supporting_files": ["02_sec_litigation_fastow_lr17762.txt", "06_sec_edgar_enron_restatement_8k.txt", "10_enron_spe_restatement_summary.csv"]
+    },
+    {
+      "subject": "Jeffrey K. Skilling",
+      "predicate": "CEO_OF",
+      "object": "Enron Corp",
+      "valid_from": "2001-02-12",
+      "valid_to": "2001-08-14",
+      "supporting_files": ["01_sec_complaint_lay_skilling_causey.pdf", "03_sec_litigation_skilling_lr18582.txt"]
+    },
+    {
+      "subject": "Kenneth L. Lay",
+      "predicate": "CHAIRMAN_AND_CEO_OF",
+      "object": "Enron Corp",
+      "valid_from": "2001-08-14",
+      "valid_to": "2002-01-23",
+      "supporting_files": ["01_sec_complaint_lay_skilling_causey.pdf", "04_sec_litigation_lay_lr18776.txt"]
+    },
+    {
+      "subject": "Sherron Watkins",
+      "predicate": "WARNED",
+      "object": "Kenneth L. Lay",
+      "valid_from": "2001-08-15",
+      "valid_to": null,
+      "supporting_files": ["08_watkins_whistleblower_memo.eml", "09_congress_hearing_watkins_testimony.docx"]
+    },
+    {
+      "subject": "Michael Kopper",
+      "predicate": "MANAGED",
+      "object": "Chewco",
+      "valid_from": "1997-11-01",
+      "valid_to": "2001-03-31",
+      "supporting_files": ["02_sec_litigation_fastow_lr17762.txt", "10_enron_spe_restatement_summary.csv"]
+    },
+    {
+      "subject": "Arthur Andersen",
+      "predicate": "AUDITED",
+      "object": "Enron Corp",
+      "valid_from": "1985-01-01",
+      "valid_to": "2002-01-17",
+      "supporting_files": ["09_congress_hearing_watkins_testimony.docx", "10_enron_spe_restatement_summary.csv"]
+    }
+  ],
+  "expected_contradictions": [
+    {
+      "id": "en-conflict-1",
+      "topic": "Enron Q2 2001 Earnings & Off-Balance-Sheet Accounting Integrity",
+      "supporting_claim_files": ["05_sec_edgar_enron_q2_2001_10q_excerpt.txt"],
+      "contradicting_claim_files": [
+        "06_sec_edgar_enron_restatement_8k.txt",
+        "01_sec_complaint_lay_skilling_causey.pdf",
+        "02_sec_litigation_fastow_lr17762.txt",
+        "08_watkins_whistleblower_memo.eml"
+      ],
+      "description": "Enron's Aug 14, 2001 10-Q reported strong earnings and non-consolidated related-party SPEs, whereas its Nov 8, 2001 8-K and SEC complaints admitted material accounting misstatements requiring ~$586M in net income reductions."
+    },
+    {
+      "id": "en-conflict-2",
+      "topic": "Kenneth Lay's Public Financial Assurances vs. Internal Knowledge",
+      "supporting_claim_files": ["04_sec_litigation_lay_lr18776.txt"],
+      "contradicting_claim_files": ["08_watkins_whistleblower_memo.eml", "07_sec_edgar_enron_bankruptcy_8k.txt"],
+      "description": "Lay publicly assured employees and analysts in Aug–Oct 2001 that Enron's accounting and liquidity were sound despite receiving Sherron Watkins's August 2001 warning memo and shortly before Chapter 11 bankruptcy."
+    }
+  ],
+  "benchmark_queries": [
+    {
+      "id": "en-q1",
+      "entity_name": "Andrew Fastow",
+      "investigation_date": "2002-12-31",
+      "min_expected_docs": 3,
+      "expected_keywords": ["LJM", "Chewco", "fraud", "CFO"]
+    },
+    {
+      "id": "en-q2",
+      "entity_name": "Kenneth Lay",
+      "investigation_date": "2004-12-31",
+      "min_expected_docs": 3,
+      "expected_keywords": ["Enron", "Skilling", "Watkins"]
+    },
+    {
+      "id": "en-q3",
+      "entity_name": "Sherron Watkins",
+      "investigation_date": "2002-06-01",
+      "min_expected_docs": 2,
+      "expected_keywords": ["Raptor", "Lay", "accounting"]
+    },
+    {
+      "id": "en-q4",
+      "entity_name": "Chewco",
+      "investigation_date": "2001-12-31",
+      "min_expected_docs": 2,
+      "expected_keywords": ["restatement", "LJM", "Fastow"]
+    },
+    {
+      "id": "en-q5",
+      "entity_name": "Jeffrey Skilling",
+      "investigation_date": "2001-06-01",
+      "min_expected_docs": 1,
+      "expected_keywords": ["CEO", "Enron", "Raptor"],
+      "notes": "Bi-temporal query anchored during Skilling's CEO tenure (before his Aug 14, 2001 resignation)."
+    }
+  ]
+}

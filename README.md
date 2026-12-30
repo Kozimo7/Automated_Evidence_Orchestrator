@@ -251,3 +251,33 @@ processed/{file_type}/{evidence_id}.json
 - **Endpoint:** `POST http://localhost:8000/api/v1/ingest/`
 - **Body:** `multipart/form-data` with key `files` (type: File)
 - Returns `202 Accepted` (`PENDING`) immediately while the Celery worker processes files in the background.
+
+---
+
+## Test Datasets & Evaluation
+
+Two curated, real-world public investigative micro-corpora are configured under `datasets/` for live demos and reproducible evaluation (entity/triple extraction, bi-temporal queries, corroboration, contradictions, multimodal OCR/ASR, and trust scoring):
+
+| Folder | Case | Files | Modalities |
+| :--- | :--- | :---: | :--- |
+| `datasets/en/` | **Enron Scandal (2001–2004)** — SEC EDGAR filings, SEC complaints/litigation releases, Congressional hearing records, Archive.org audio/video | 13 (~10.4 MB) | PDF, TXT, EML, DOCX, CSV, PNG (OCR), MP3, MP4 |
+| `datasets/ro/` | **Cazul Hexi Pharma (2016–2018)** — `data.gov.ro` 2016 hospital procurement CSV, archived PDF, dated HotNews/RISE/ICECHIM/DNA reports, scanned Romanian OCR exhibit, Romanian audio | 13 (~3.2 MB) | PDF, TXT, EML, DOCX, CSV, PNG (OCR), MP3 |
+
+Both micro-corpora (~13.6 MB total) are committed directly in `datasets/en/` and `datasets/ro/` alongside `manifest.json` and `ground_truth.json` for zero-step setup after cloning (only generated `datasets/eval_reports/` are gitignored).
+
+### 1. (Optional) Re-Fetch or Refresh the Datasets from Source
+```bash
+# Requires beautifulsoup4, python-docx, Pillow on the host if re-fetching:
+python scripts/fetch_datasets.py --force          # Re-download both datasets/en/ and datasets/ro/
+python scripts/fetch_datasets.py --lang en --force
+python scripts/fetch_datasets.py --lang ro --force
+```
+
+### 2. Run the Automated Evaluation Harness
+With the backend running (`http://localhost:8000`), batch-upload a corpus, wait for Celery/Neo4j completion, and generate JSON + Markdown benchmark reports in `datasets/eval_reports/` (stdlib-only, no extra host dependencies):
+```bash
+python scripts/evaluate_dataset.py --lang en --api-url http://localhost:8000 --nuke
+python scripts/evaluate_dataset.py --lang ro --api-url http://localhost:8000 --nuke
+```
+
+See [datasets/README.md](datasets/README.md) for full dataset provenance, ground-truth details, and all CLI flags (`--skip-upload`, `--nuke`, `--poll-interval`, `--timeout`, `--min-trust`).

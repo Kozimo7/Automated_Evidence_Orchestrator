@@ -1,0 +1,279 @@
+Title: Enron Corp. Form 10-Q (Q2 2001) — Pre-Restatement Financial & Related-Party Disclosures (Excerpt)
+Source: SEC EDGAR (CIK 0001024401)
+Source URL: https://www.sec.gov/Archives/edgar/data/1024401/000102440101500028/ene10-q.txt
+Publication Date: 2001-08-14
+Language: en
+========================================================================
+
+UNITED STATES SECURITIES AND EXCHANGE
+                         COMMISSION
+                   WASHINGTON, D.C. 20549
+                          FORM 10-Q
+QUARTERLY REPORT PURSUANT TO SECTION 13 OR 15(D) OF THE
+SECURITIES EXCHANGE ACT OF 1934
+For the quarterly period ended June 30, 2001
+               Commission File Number 1-13159
+                         ENRON CORP.
+   (Exact name of registrant as specified in its charter)
+            Oregon                            47-0255140
+(State or other jurisdiction of      (I.R.S. Employer Identification
+incorporation or organization)                 Number)
+        Enron Building
+      1400 Smith Street
+        Houston, Texas                          77002
+(Address of principal executive               (Zip Code)
+           offices)
+                             (713) 853-6161
+           (Registrant's telephone number, including area code)
+   Indicate by check mark whether the registrant (1) has
+filed all reports required to be filed by Section 13 or
+15(d) of the Securities Exchange Act of 1934 during the
+preceding 12 months (or for such shorter period that the
+registrant was required to file such reports), and (2) has
+been subject to such filing requirements for the past 90
+days.
+Yes [X]    No [ ]
+   Indicate the number of shares outstanding of each of the
+issuer's classes of common stock, as of the latest
+practicable date.
+            Class                Outstanding at July 31, 2001
+  Common Stock, No Par Value          749,857,388 shares
+                           1 of 37
+--- PAGE ---
+                ENRON CORP. AND SUBSIDIARIES
+                      TABLE OF CONTENTS
+                                                          Page No.
+PART I. FINANCIAL INFORMATION
+   ITEM 1. Financial Statements
+       Consolidated Income Statement - Three
+           Months Ended June 30, 2001 and 2000 and
+           Six Months Ended June 30, 2001 and 2000            3
+       Consolidated Balance Sheet - June 30, 2001
+           and December 31, 2000                              4
+       Consolidated Statement of Cash Flows - Six
+           Months Ended June 30, 2001 and 2000                6
+       Notes to Consolidated Financial Statements             7
+   ITEM 2. Management's Discussion and Analysis of
+           Financial Condition and Results of Operations     18
+PART II. OTHER INFORMATION
+   ITEM 1. Legal Proceedings                                 35
+   ITEM 4. Submission of Matters to a Vote of Security
+      
+
+[... EXCERPT JUMP TO FINANCIAL & RELATED-PARTY DISCLOSURES ...]
+
+RELATED PARTY TRANSACTIONS
+   During the second quarter of 2001, Enron did not
+recognize any material revenues or income from transactions
+with the limited partnerships discussed below.  Additionally,
+the senior officer, who previously was the general partner of
+these partnerships, sold all of his financial interests as of
+July 31, 2001, and no longer has any management responsibilities
+for these entities.  Accordingly, such partnerships are no longer
+related parties to Enron.
+   All transactions with these partnerships (the Partnerships)
+have been approved by Enron's senior risk officers as well as
+reviewed annually by the Board of Directors.  Management believes
+that the terms of the transactions were reasonable compared
+to those which could have been negotiated with unrelated
+third parties.
+   In the first quarter of 2001, Enron entered into transactions
+with the Partnerships, now unrelated, to hedge certain
+merchant investments and other assets. As part of these
+transactions, Enron has entered into agreements with
+entities formed in 2000 (the Entities), which included the
+obligation to deliver 12 million shares of Enron common
+stock in March 2005 (the Commitment) and entered into
+derivative instruments which eliminated the contingent
+nature of existing restricted forward contracts executed in
+2000. The Commitment and the shares to be delivered under
+the derivative instruments are restricted through March
+2005. In exchange, Enron received notes receivable from the
+Entities totaling approximately $827.6 million. In addition,
+Enron entered into share settled costless collar
+arrangements with the Entities on the 12 million shares of
+Enron common stock. Such transactions will be accounted for
+as equity transactions when settled. Enron received a $6.5
+million note receivable from the Entities to terminate share-
+settled options on 7.1 million shares of Enron common stock.
+The transactions resulted in non-cash increases to non-
+current assets and equity.
+   In the first half of 2001, Enron recognized net revenues
+of approximately $241.1 million (of which $5.0 million
+related to the second quarter), primarily related to the
+change in the market value of derivatives instruments
+entered into with the Entities in 2000 to hedge certain
+merchant investments and other assets. Revenues recognized
+on the derivative instruments offset market value changes of
+certain merchant investments and price risk management
+activities. In addition, Enron and the Entities terminated
+certain derivative instruments (originally entered into in
+2000) with a combined notional value of approximately $727.2
+million. Enron received note receivables from the Entities
+for approximately $133.3 million related to such
+terminations. At June 30, 2001, cash in the Entities of $156
+million was invested in Enron demand notes. Enron recognized
+$63 million and $10 million of interest income and interest
+expense, respectively, on notes receivable from and notes
+payable to the Entities.  In the second quarter of 2001,
+Enron acquired investments from the Partnerships for
+approximately $36.6 million.
+   In the first half of 2001, Enron received approximately
+$241.8 million from Whitewing Associates, LP (Whitewing), an
+unconsolidated equity affiliate, related to securitizations.
+In the second quarter of 2001, Enron acquired investments
+from Whitewing for approximately $28.8 million.  No gains
+were recorded by Enron in connection with these
+transactions.  Management believes that these transactions
+are reasonable compared to those which could have been
+negotiated with third parties.
+--- PAGE ---
+         PART I. FINANCIAL INFORMATION - (Continued)
+       ITEM 2. MANAGEMENT'S DISCUSSION AND ANALYSIS OF
+        FINANCIAL CONDITION AND RESULTS OF OPERATIONS
+                ENRON CORP. AND SUBSIDIARIES
+RESULTS OF OPERATIONS
+Second Quarter 2001
+vs. Second Quarter 2000
+   The following review of Enron's results of operations
+should be read in conjunction with the Consolidated
+Financial Statements.
+RESULTS OF OPERATIONS
+Consolidated Net Income
+   Enron's second quarter 2001 net income was $404 million
+compared to $289 million in the second quarter of 2000.
+Enron's business is divided into five reporting segments
+including:
+   Wholesale Services.  Wholesale Services includes Enron's
+wholesale businesses around the world.  Wholesale Services
+operates in developed markets such as North America and
+Europe, as well as developing or newly deregulating markets
+including South America and Japan.
+   Retail Energy Services.  Retail Energy Services (Energy
+Services) is extending Enron's energy expertise and
+capabilities to end-use retail customers in the industrial
+and commercial business sectors to manage their energy
+requirements and reduce their total energy costs.
+   Broadband Services.  Enron's broadband services business
+(Broadband Services) provides customers with broadband
+services, including network services intermediation and the
+delivery of premium content.
+   Transportation and Distribution.  Transportation and
+Distribution consists of Enron Transportation Services
+(Transportation Services) and Portland General (PGE).
+Transportation Services includes Enron's interstate natural
+gas pipelines, primarily Northern Natural Gas Company
+(Northern), Transwestern Pipeline Company (Transwestern),
+Enron's 50% interest in Florida Gas Transmission Company
+(Florida Gas) and Enron's interests in Northern Border
+Partners, L.P. and EOTT Energy Partners, L.P. (EOTT).
+   Corporate and Other.  Corporate and Other includes
+Enron's investment in Azurix Corp. (Azurix), which provides
+water and wastewater services, results of Enron Renewable
+Energy Corp., which develops and constructs wind-generated
+power projects, and the operations of Enron's methanol and
+MTBE plants as well as overall corporate activities of
+Enron.
+   Basic and diluted earnings per share of common stock were
+as follows:
+                                         Second Quarter
+                                         2001      2000
+Basic earnings per share                $0.51     $0.37
+Diluted earnings per share              $0.45     $0.34
+Income Before Interest, Minority Interests and Income Taxes
+   The following table presents income (loss) before
+interest, minority interests and income taxes (IBIT) for
+each of Enron's reporting segments (in millions):
+                                         Second Quarter
+                                         2001      2000
+Wholesale Services                      $ 802     $ 415
+Retail Energy Services                     60        46
+Broadband Services                       (102)       (8)
+Transportation and Distribution:
+  Transportation Services                  77        77
+  Portland General                         65        62
+Corporate and Other                      (109)       17
+  Income before interest, minority
+   interests and taxes                  $ 793     $ 609
+Wholesale Services
+   Enron builds its wholesale businesses through the
+creation of networks involving selective asset ownership,
+contractual access to third-party assets and market-making
+activities.  Each market in which Wholesale Services
+operates utilizes these components in a slightly different
+manner and is at a different stage of development.  This
+network strategy has enabled Wholesale Services to establish
+a leading position in its markets.  Wholesale Services'
+activities are categorized into two business lines:  (a)
+Commodity Sales and Services and (b) Assets and Investments.
+Activities may be integrated into a bundled product offering
+for Enron's customers.
+   Wholesale Services manages its portfolio of contracts and
+assets in order to maximize value, minimize the associated
+risks and provide overall liquidity.  In doing so, Wholesale
+Services uses portfolio and risk management disciplines,
+including offsetting or hedging transactions, to manage
+exposures to market price movements (commodities, interest
+rates, foreign currencies and equities).  Additionally,
+Wholesale Services manages its liquidity and exposure to
+third-party credit risk through monetization of its contract
+portfolio or third-party insurance contracts.  Wholesale
+Services also sells interests in certain investments and
+other assets to improve liquidity and overall return, the
+timing of which is dependent on market conditions and
+management's expectations of the investment's value.
+   The following table reflects IBIT for each of Wholesale
+Services' business lines (in millions):
+                                         Second Quarter
+                                         2001      2000
+Commodity Sales and Services             $762      $420
+Assets and Investments                    134        55
+Unallocated expenses                      (94)      (60)
+  Income before interest, minority
+   interests and taxes                   $802      $415
+   The following discussion analyzes the contributions to
+IBIT for each business line.
+   Commodity Sales and Services.  Wholesale Services
+provides reliable commodity delivery and predictable pricing
+to its customers through forwards and other contracts.
+Activity includes the purchase, sale, marketing and delivery
+of natural gas, electricity, liquids and other commodities,
+as well as the management of Wholesale Services' own
+portfolio of contracts.  Contracts associated with this
+activity are accounted for using the mark-to-market method
+of accounting.  Wholesale Services' market-making activity
+is facilitated through a network of capabilities including
+selective asset ownership.  Accordingly, certain assets
+involved in the delivery of these services are included in
+this business (such as intrastate natural gas pipelines, gas
+storage facilities and certain electric generation assets).
+   Wholesale Services markets, transports and provides
+energy commodities as reflected in the following table
+(including intercompany amounts):
+                                                   Second Quarter
+                                                   2001      2000
+Physical Volumes (BBtue/d)(a)
+Gas:
+  North America                                   25,614    22,438
+  Europe and Other                                 7,290     3,593
+                                                  32,904    26,031
+Transport Volumes                                    319       595
+     Total Gas Volumes                            33,223    26,626
+Crude Oil and Liquids                             10,054     5,048
+Electricity(b)                                    31,500    15,056
+     Total                                        74,777    46,730
+Electricity Volumes Marketed (Thousand MWh)(c)
+  North America                                  213,948   124,089
+  Europe and Other                                72,704    12,912
+     Total                                       286,652   137,001
+Financial Settlements (Notional) (BBtue/d)       258,443   152,627
+(a)  Billion British thermal units equivalent per day.
+(b)  Represents electricity volumes, converted to
+     BBtue/d.
+(c)  Thousand megawatt-hours.
+   Earnings from commodity sales and services increased $342
+million in the second quarter of 2001 as compared to the
+same period in 2000.  The quarter over quarter increase was
+primarily due to increased earnings from North American and
+European power marketing and certain other marketing
+operat
