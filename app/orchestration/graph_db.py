@@ -66,6 +66,7 @@ BOOTSTRAP_QUERIES = [
     "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (ch:Chunk) REQUIRE ch.id IS UNIQUE",
     # Indexes for common lookups
     "CREATE INDEX doc_hash IF NOT EXISTS FOR (d:Document) ON (d.original_file_hash)",
+    "CREATE INDEX doc_investigation_id IF NOT EXISTS FOR (d:Document) ON (d.investigation_id)",
     "CREATE INDEX entity_name IF NOT EXISTS FOR (e:Entity) ON (e.name)",
     "CREATE INDEX doc_source_type IF NOT EXISTS FOR (d:Document) ON (d.source_type)",
     "CREATE INDEX doc_pub_date IF NOT EXISTS FOR (d:Document) ON (d.publication_date)",
@@ -135,3 +136,66 @@ def delete_document_from_graph(doc_id: str):
             """
         )
         logger.info("Deleted document %s from Neo4j graph and cleaned up orphans.", doc_id)
+
+
+def set_document_investigation(doc_id: str, investigation_id: str | None) -> None:
+    """Tag (or clear) the investigation_id property on a Neo4j :Document node."""
+    with get_session() as session:
+        session.run(
+            """
+            MATCH (d:Document {id: $doc_id})
+            SET d.investigation_id = $investigation_id
+            """,
+            doc_id=doc_id,
+            investigation_id=investigation_id,
+        )
+
+
+def sync_document_investigations(doc_inv_pairs: list[tuple[str, str | None]]) -> int:
+    """Batch-sync PostgreSQL investigation_id assignments onto Neo4j :Document nodes."""
+    if not doc_inv_pairs:
+        return 0
+    rows = [{"doc_id": doc_id, "investigation_id": inv_id} for doc_id, inv_id in doc_inv_pairs]
+    with get_session() as session:
+        res = session.run(
+            """
+            UNWIND $rows AS row
+            MATCH (d:Document {id: row.doc_id})
+            SET d.investigation_id = row.investigation_id
+            RETURN count(d) AS updated
+            """,
+            rows=rows,
+        )
+        rec = res.single()
+        return rec["updated"] if rec else 0
+
+
+def get_document_graph_counts(doc_ids: list[str]) -> dict[str, dict[str, int]]:
+    """Return {doc_id: {'entities': int, 'claims': int}} from Neo4j in one query."""
+    if not doc_ids:
+        return {}
+    from app.orchestration.extractor import JUNK_ENTITY_NAMES
+
+    with get_session() as session:
+        res = session.run(
+            """
+            UNWIND $doc_ids AS did
+            OPTIONAL MATCH (d:Document {id: did})
+            OPTIONAL MATCH (d)-[:MENTIONS]->(e:Entity)
+              WHERE e.name IS NOT NULL
+                AND size(trim(e.name)) >= 2
+                AND NOT toLower(trim(e.name)) IN $junk_names
+            WITH did, d, count(DISTINCT e) AS entity_count
+            OPTIONAL MATCH (d)-[:SUPPORTS|CONTRADICTS]->(c:Claim)
+            RETURN did AS doc_id, entity_count, count(DISTINCT c) AS claim_count
+            """,
+            doc_ids=doc_ids,
+            junk_names=list(JUNK_ENTITY_NAMES),
+        )
+        return {
+            r["doc_id"]: {
+                "entities": int(r["entity_count"] or 0),
+                "claims": int(r["claim_count"] or 0),
+            }
+            for r in res
+        }

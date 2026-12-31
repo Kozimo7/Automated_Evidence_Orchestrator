@@ -1,17 +1,50 @@
 """
-ORM model for ingested evidence files.
+ORM models for Investigations (case folders) and ingested EvidenceFiles.
 
-Maps to the ``evidence_files`` table in PostgreSQL and tracks the full
-lifecycle of an uploaded file from PENDING through COMPLETED.
+Maps to ``investigations`` and ``evidence_files`` tables in PostgreSQL.
 """
 
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+
+class Investigation(Base):
+    """A top-level investigative project / case folder."""
+
+    __tablename__ = "investigations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+        comment="Human-readable investigation title (e.g. 'Hexi Pharma')",
+    )
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        default=None,
+        comment="Optional brief scope or case summary",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    def __repr__(self) -> str:
+        return f"<Investigation id={self.id} name={self.name!r}>"
 
 
 class EvidenceFile(Base):
@@ -22,6 +55,13 @@ class EvidenceFile(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True,
         default=uuid.uuid4,
+    )
+    investigation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+        index=True,
+        comment="Owning investigation/case folder (nullable for unassigned)",
     )
     file_name: Mapped[str] = mapped_column(String(500), comment="Original upload filename")
     file_type: Mapped[str] = mapped_column(

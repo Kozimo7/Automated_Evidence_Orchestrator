@@ -317,6 +317,115 @@ export function IconPlug({ size = 16 }) {
   );
 }
 
+export function IconDossier({ size = 16 }) {
+  return (
+    <Svg size={size}>
+      <rect x="4" y="3" width="16" height="18" />
+      <line x1="8" y1="8" x2="16" y2="8" />
+      <line x1="8" y1="12" x2="16" y2="12" />
+      <line x1="8" y1="16" x2="13" y2="16" />
+    </Svg>
+  );
+}
+
+export function IconFolder({ size = 16 }) {
+  return (
+    <Svg size={size}>
+      <path d="M3 5h6l2 2h10v12H3V5z" />
+    </Svg>
+  );
+}
+
+export function IconPlus({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </Svg>
+  );
+}
+
+export function IconEdit({ size = 14 }) {
+  return (
+    <Svg size={size}>
+      <path d="M14 4l6 6-11 11H3v-6L14 4z" />
+    </Svg>
+  );
+}
+
+export function IconPerson({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
+    </Svg>
+  );
+}
+
+export function IconOrg({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <rect x="4" y="3" width="16" height="18" />
+      <line x1="8" y1="7" x2="10" y2="7" />
+      <line x1="14" y1="7" x2="16" y2="7" />
+      <line x1="8" y1="11" x2="10" y2="11" />
+      <line x1="14" y1="11" x2="16" y2="11" />
+      <path d="M10 21v-5h4v5" />
+    </Svg>
+  );
+}
+
+export function IconLocation({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11z" />
+      <circle cx="12" cy="10" r="2.2" />
+    </Svg>
+  );
+}
+
+export function IconAsset({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <polygon points="12 3 21 8 21 16 12 21 3 16 3 8 12 3" />
+      <line x1="12" y1="12" x2="21" y2="8" />
+      <line x1="12" y1="12" x2="3" y2="8" />
+      <line x1="12" y1="12" x2="12" y2="21" />
+    </Svg>
+  );
+}
+
+export function IconClaim({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <polygon points="12 3 21 19 3 19" />
+      <line x1="12" y1="10" x2="12" y2="14" />
+      <line x1="12" y1="16.8" x2="12.01" y2="16.8" />
+    </Svg>
+  );
+}
+
+export function IconChain({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <circle cx="5" cy="12" r="2.5" />
+      <circle cx="12" cy="12" r="2.5" />
+      <circle cx="19" cy="12" r="2.5" />
+      <line x1="7.5" y1="12" x2="9.5" y2="12" />
+      <line x1="14.5" y1="12" x2="16.5" y2="12" />
+    </Svg>
+  );
+}
+
+export function IconQuote({ size = 15 }) {
+  return (
+    <Svg size={size}>
+      <path d="M5 7h5v6H7l-2 4V7z" />
+      <path d="M14 7h5v6h-3l-2 4V7z" />
+    </Svg>
+  );
+}
+
 export function FileTypeIcon({ type, size = 15 }) {
   switch (type) {
     case 'pdf':

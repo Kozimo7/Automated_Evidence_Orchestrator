@@ -55,11 +55,17 @@ def ingest_to_graph(self, evidence_id: str) -> dict:
             logger.error("Failed to parse normalised JSON: %s", exc)
             return {"status": "FAILED", "error": str(exc)}
 
+        inv_id_str = str(evidence.investigation_id) if evidence.investigation_id else None
+
     def update_progress(step: str, progress: int):
         self.update_state(state="PROGRESS", meta={"step": step, "progress": progress})
 
     try:
-        result = ingest_document_to_graph(unified_json, progress_callback=update_progress)
+        result = ingest_document_to_graph(
+            unified_json,
+            progress_callback=update_progress,
+            investigation_id=inv_id_str,
+        )
         logger.info("✔ Graph ingestion complete for evidence_id=%s", evidence_id)
         
         # Mark as fully COMPLETED in Postgres now that graph ingestion is done

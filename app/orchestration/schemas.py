@@ -3,7 +3,6 @@ Pydantic schemas for the Orchestration API.
 """
 
 from datetime import date
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -20,11 +19,7 @@ class EvidenceQueryRequest(BaseModel):
     )
     investigation_date: date | None = Field(
         default=None,
-        description=(
-            "Point-in-time anchor for the investigation (ISO 8601 date). "
-            "Documents published after this date are excluded. "
-            "Defaults to today."
-        ),
+        description="Point-in-time anchor for the investigation (ISO 8601 date).",
         examples=["2020-06-30"],
     )
     min_trust_threshold: float = Field(
@@ -39,10 +34,14 @@ class EvidenceQueryRequest(BaseModel):
         le=100,
         description="Maximum number of evidence records to return.",
     )
+    investigation_id: str | None = Field(
+        default=None,
+        description="Optional investigation UUID (or 'all' / 'unassigned') to scope results.",
+    )
 
 
 class GraphQueryRequest(BaseModel):
-    """Return the entity relationship subgraph for visualisation."""
+    """Return the focused entity relationship ego-graph for visualisation."""
 
     entity_name: str = Field(..., description="Central entity name.")
     investigation_date: date | None = Field(
@@ -55,12 +54,23 @@ class GraphQueryRequest(BaseModel):
         le=3,
         description="Number of relationship hops from the central entity.",
     )
+    investigation_id: str | None = Field(
+        default=None,
+        description="Optional investigation UUID (or 'all' / 'unassigned') to scope results.",
+    )
 
 
 class ManualIngestRequest(BaseModel):
     """Manually trigger graph ingestion for an already-processed evidence file."""
 
     evidence_id: str = Field(..., description="UUID of the EvidenceFile record.")
+
+
+class ClaimVerificationUpdate(BaseModel):
+    """Update a claim's journalist verification status and optional note."""
+
+    status: str = Field(..., description="UNVERIFIED | VERIFIED | DISPUTED")
+    verification_note: str | None = Field(default=None, max_length=2000)
 
 
 # ── Response schemas ──────────────────────────────────────────────────────────
@@ -114,6 +124,8 @@ class GraphNode(BaseModel):
     id: str
     name: str
     type: str
+    entity_type: str | None = None
+    hop: int | None = None
 
 
 class GraphEdge(BaseModel):
@@ -122,6 +134,8 @@ class GraphEdge(BaseModel):
     relation_type: str
     valid_from: str | None = None
     valid_to: str | None = None
+    source_doc_id: str | None = None
+    source_doc_title: str | None = None
     weight: float = 1.0
 
 

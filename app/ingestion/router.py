@@ -5,19 +5,25 @@ POST /api/v1/ingest — Upload a file, hash it, store it, queue processing.
 GET  /api/v1/ingest/{evidence_id} — Check the status of an ingested file.
 """
 
+import asyncio
 import hashlib
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.storage import get_storage_backend
-from app.ingestion.models import EvidenceFile
-from app.ingestion.schemas import BatchUploadResponse, EvidenceFileOut, UploadResult
+from app.ingestion.models import EvidenceFile, Investigation
+from app.ingestion.schemas import (
+    BatchUploadResponse,
+    EvidenceFileOut,
+    MoveInvestigationRequest,
+    UploadResult,
+)
 from app.ingestion.tasks import process_file
 
 logger = logging.getLogger(__name__)
@@ -63,10 +69,21 @@ def _classify(mime_type: str) -> str:
 )
 async def upload_evidence(
     files: list[UploadFile] = File(..., description="The evidence files to ingest"),
+    investigation_id: str | None = Form(None, description="Optional target investigation UUID"),
     db: AsyncSession = Depends(get_db),
 ) -> BatchUploadResponse:
     results = []
     storage = get_storage_backend()
+
+    target_inv_uuid: uuid.UUID | None = None
+    if investigation_id and investigation_id.strip() and investigation_id.strip().lower() not in ("all", "unassigned", "null", "none"):
+        try:
+            target_inv_uuid = uuid.UUID(investigation_id.strip())
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid investigation_id UUID.")
+        inv_check = await db.execute(select(Investigation).where(Investigation.id == target_inv_uuid))
+        if inv_check.scalars().first() is None:
+            raise HTTPException(status_code=404, detail="Target investigation not found.")
 
     for file in files:
         # ── 1. Read & enforce size limit ─────────────────────────────
@@ -116,6 +133,7 @@ async def upload_evidence(
         # ── 6. Create database record ────────────────────────────────
         evidence = EvidenceFile(
             id=evidence_id,
+            investigation_id=target_inv_uuid,
             file_name=file.filename,
             file_type=file_type,
             source_mime_type=mime_type,
@@ -188,13 +206,36 @@ def _resolve_file_progress(e: EvidenceFile, celery_app) -> dict:
     return {"progress": min(max(progress, 0), 100), "stage": step, "error": None}
 
 
-def _to_evidence_out(e: EvidenceFile, celery_app) -> EvidenceFileOut:
+def _to_evidence_out(
+    e: EvidenceFile,
+    celery_app,
+    inv_names: dict[uuid.UUID, str] | None = None,
+    graph_counts: dict[str, dict[str, int]] | None = None,
+) -> EvidenceFileOut:
     out = EvidenceFileOut.model_validate(e)
     prog = _resolve_file_progress(e, celery_app)
     out.progress = prog["progress"]
     out.stage = prog["stage"]
     out.error = prog["error"]
+    if inv_names and e.investigation_id:
+        out.investigation_name = inv_names.get(e.investigation_id)
+    if graph_counts and str(e.id) in graph_counts:
+        out.entity_count = graph_counts[str(e.id)].get("entities", 0)
+        out.claim_count = graph_counts[str(e.id)].get("claims", 0)
     return out
+
+
+def _apply_investigation_filter(query, investigation_id: str | None):
+    if not investigation_id or investigation_id.strip().lower() == "all":
+        return query
+    cleaned = investigation_id.strip().lower()
+    if cleaned == "unassigned":
+        return query.where(EvidenceFile.investigation_id.is_(None))
+    try:
+        inv_uuid = uuid.UUID(cleaned)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid investigation_id UUID.")
+    return query.where(EvidenceFile.investigation_id == inv_uuid)
 
 
 # ── List all endpoint ───────────────────────────────────────────
@@ -202,43 +243,64 @@ def _to_evidence_out(e: EvidenceFile, celery_app) -> EvidenceFileOut:
     "/",
     response_model=list[EvidenceFileOut],
     summary="List all evidence files",
-    description="Retrieve all ingested evidence files, with live per-file progress and optional filtering.",
+    description="Retrieve all ingested evidence files, with live per-file progress, Neo4j counts, and optional filtering.",
 )
 async def list_evidence(
     status: str | None = Query(None, description="Filter by status (PENDING, PROCESSING, COMPLETED, FAILED)"),
     file_type: str | None = Query(None, description="Filter by file type (pdf, audio, video, photo, etc.)"),
+    investigation_id: str | None = Query(None, description="Filter by investigation UUID or 'unassigned'"),
     db: AsyncSession = Depends(get_db),
 ) -> list[EvidenceFileOut]:
     from app.worker.celery_app import celery_app
 
     query = select(EvidenceFile).order_by(EvidenceFile.uploaded_at.desc())
+    query = _apply_investigation_filter(query, investigation_id)
     if status:
         query = query.where(EvidenceFile.status == status.upper())
     if file_type:
         query = query.where(EvidenceFile.file_type == file_type.lower())
     result = await db.execute(query)
-    return [_to_evidence_out(e, celery_app) for e in result.scalars().all()]
+    files = result.scalars().all()
+
+    inv_result = await db.execute(select(Investigation.id, Investigation.name))
+    inv_names = {row[0]: row[1] for row in inv_result.all()}
+
+    graph_counts: dict[str, dict[str, int]] = {}
+    completed_ids = [str(f.id) for f in files if f.status == "COMPLETED"]
+    if completed_ids:
+        try:
+            from app.orchestration.graph_db import get_document_graph_counts
+            graph_counts = await asyncio.to_thread(get_document_graph_counts, completed_ids)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Skipping Neo4j counts on list_evidence: %s", exc)
+
+    return [_to_evidence_out(e, celery_app, inv_names, graph_counts) for e in files]
 
 
 # ── Stats endpoint ─────────────────────────────────────────────
 @router.get(
     "/stats",
     summary="Get ingestion statistics",
-    description="Returns counts by status and file type.",
+    description="Returns counts by status and file type, optionally scoped to an investigation.",
 )
 async def get_stats(
+    investigation_id: str | None = Query(None, description="Filter by investigation UUID or 'unassigned'"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Count by status
-    status_result = await db.execute(
-        select(EvidenceFile.status, func.count()).group_by(EvidenceFile.status)
+    status_q = _apply_investigation_filter(
+        select(EvidenceFile.status, func.count()).group_by(EvidenceFile.status),
+        investigation_id,
     )
+    status_result = await db.execute(status_q)
     by_status = {row[0]: row[1] for row in status_result.all()}
 
     # Count by file type
-    type_result = await db.execute(
-        select(EvidenceFile.file_type, func.count()).group_by(EvidenceFile.file_type)
+    type_q = _apply_investigation_filter(
+        select(EvidenceFile.file_type, func.count()).group_by(EvidenceFile.file_type),
+        investigation_id,
     )
+    type_result = await db.execute(type_q)
     by_type = {row[0]: row[1] for row in type_result.all()}
 
     total = sum(by_status.values())
@@ -352,7 +414,67 @@ async def get_evidence_status(
     evidence = result.scalars().first()
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence file not found.")
-    return _to_evidence_out(evidence, celery_app)
+
+    inv_names: dict[uuid.UUID, str] = {}
+    if evidence.investigation_id:
+        inv_res = await db.execute(
+            select(Investigation.id, Investigation.name).where(Investigation.id == evidence.investigation_id)
+        )
+        inv_names = {row[0]: row[1] for row in inv_res.all()}
+
+    graph_counts: dict[str, dict[str, int]] = {}
+    if evidence.status == "COMPLETED":
+        try:
+            from app.orchestration.graph_db import get_document_graph_counts
+            graph_counts = await asyncio.to_thread(get_document_graph_counts, [str(evidence.id)])
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Skipping Neo4j counts on get_evidence_status: %s", exc)
+
+    return _to_evidence_out(evidence, celery_app, inv_names, graph_counts)
+
+
+@router.patch(
+    "/{evidence_id}/investigation",
+    response_model=EvidenceFileOut,
+    summary="Move an evidence file to another investigation",
+)
+async def move_evidence_investigation(
+    evidence_id: uuid.UUID,
+    payload: MoveInvestigationRequest,
+    db: AsyncSession = Depends(get_db),
+) -> EvidenceFileOut:
+    from app.worker.celery_app import celery_app
+
+    result = await db.execute(select(EvidenceFile).where(EvidenceFile.id == evidence_id))
+    evidence = result.scalars().first()
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Evidence file not found.")
+
+    inv_names: dict[uuid.UUID, str] = {}
+    if payload.investigation_id is not None:
+        inv_res = await db.execute(
+            select(Investigation).where(Investigation.id == payload.investigation_id)
+        )
+        inv = inv_res.scalars().first()
+        if inv is None:
+            raise HTTPException(status_code=404, detail="Target investigation not found.")
+        inv_names[inv.id] = inv.name
+
+    evidence.investigation_id = payload.investigation_id
+    await db.commit()
+    await db.refresh(evidence)
+
+    try:
+        from app.orchestration.graph_db import set_document_investigation
+        await asyncio.to_thread(
+            set_document_investigation,
+            str(evidence.id),
+            str(payload.investigation_id) if payload.investigation_id else None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to update Neo4j investigation_id for %s: %s", evidence_id, exc)
+
+    return _to_evidence_out(evidence, celery_app, inv_names)
 
 
 @router.get(
@@ -536,6 +658,7 @@ async def wipe_system(db: AsyncSession = Depends(get_db)):
 
     # 2. Delete all from Postgres
     await db.execute(delete(EvidenceFile))
+    await db.execute(delete(Investigation))
     await db.commit()
 
     # 3. Wipe Storage

@@ -41,9 +41,10 @@
 .aside-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
   margin-bottom: 14px;
+  overflow: hidden;
 }
 
 .aside-stat {
@@ -111,13 +112,15 @@
 }
 
 .format-bar-track {
-  height: 6px;
+  height: 7px;
+  border-radius: var(--radius-pill);
   background: var(--bg-subtle);
   overflow: hidden;
 }
 
 .format-bar-fill {
   height: 100%;
+  border-radius: var(--radius-pill);
   background: var(--platform-blue);
 }
 

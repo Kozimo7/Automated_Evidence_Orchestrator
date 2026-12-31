@@ -3,7 +3,10 @@
   grid-template-columns: repeat(var(--metric-cols, 4), minmax(0, 1fr));
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
-  margin-bottom: 24px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-surface);
+  margin-bottom: 22px;
+  overflow: hidden;
 }
 
 .metric-cell {
@@ -11,8 +14,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 15px 18px;
-  border-right: 1px solid var(--border-default);
+  padding: 16px 20px;
+  border-right: 1px solid var(--border-subtle);
   min-width: 0;
 }
 
@@ -23,7 +26,7 @@
 .metric-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -31,7 +34,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
   color: var(--ink-secondary);
 }
 
@@ -41,7 +44,7 @@
 }
 
 .metric-value {
-  font-size: 1.75rem;
+  font-size: 1.7rem;
   font-weight: 600;
   line-height: 1;
   color: var(--ink-primary);
@@ -71,7 +74,7 @@
   }
 
   .metric-cell {
-    border-bottom: 1px solid var(--border-default);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .metric-cell:nth-child(2n) {
@@ -90,12 +93,9 @@
   }
 
   .metric-cell {
-    padding: 11px 14px;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 12px;
+    padding: 12px 16px;
     border-right: none;
-    border-bottom: 1px solid var(--border-default);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .metric-cell:nth-child(2n) {
@@ -103,7 +103,7 @@
   }
 
   .metric-cell:nth-last-child(-n + 2) {
-    border-bottom: 1px solid var(--border-default);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .metric-cell:last-child {
@@ -112,6 +112,5 @@
 
   .metric-value {
     font-size: 1.35rem;
-    text-align: right;
   }
 }

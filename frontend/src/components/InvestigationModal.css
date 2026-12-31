@@ -1,0 +1,176 @@
+.inv-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(520px, calc(100vw - 32px));
+  max-width: 100%;
+  color: var(--ink-primary);
+}
+
+.inv-dialog::backdrop {
+  background: rgba(14, 17, 22, 0.58);
+  backdrop-filter: blur(3px);
+}
+
+.inv-dialog-surface {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.inv-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inv-dialog-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-dialog-title-row h2 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.inv-dialog-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inv-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inv-tab:hover {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
+
+.inv-tab-active {
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.inv-dialog-body {
+  padding: 18px;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+.inv-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inv-textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+.inv-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.inv-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inv-manage-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.inv-manage-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.inv-name-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.inv-name-btn:hover {
+  color: var(--platform-blue);
+  text-decoration: underline;
+}
+
+.inv-active-tag {
+  padding: 2px 7px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: var(--platform-blue-tint);
+  color: var(--platform-blue);
+  border-radius: var(--radius-pill);
+}
+
+.inv-manage-desc {
+  margin-top: 3px;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.inv-edit-inline,
+.inv-delete-confirm {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inv-delete-copy {
+  font-size: 0.86rem;
+  color: var(--ink-primary);
+}
+
+.inv-delete-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--signal-red);
+  cursor: pointer;
+}
