@@ -44,6 +44,67 @@ settings = get_settings()
 
 _startup_time = time.time()
 
+# Short TTL cache + single-flight lock for remote Ollama / Colab probes so multi-tab polling
+# never floods ngrok free-tier tunnels or trips transient disconnects during heavy GPU runs.
+_REMOTE_PROBE_CACHE: dict[str, tuple[float, object]] = {}
+_REMOTE_PROBE_LOCKS: dict[str, object] = {}
+_REMOTE_PROBE_TTL_SEC = 15.0
+
+
+def _clear_remote_probe_cache():
+    _REMOTE_PROBE_CACHE.clear()
+
+
+async def _fetch_json_with_retry(
+    url: str,
+    headers: dict[str, str],
+    timeout: float = 6.0,
+    cache_key: str | None = None,
+) -> tuple[int, dict | None, str | None]:
+    """GET JSON with a short TTL cache, single-flight deduplication, and 1 retry on disconnect."""
+    import asyncio
+    import httpx
+
+    now = time.time()
+    if cache_key and cache_key in _REMOTE_PROBE_CACHE:
+        ts, cached = _REMOTE_PROBE_CACHE[cache_key]
+        if now - ts < _REMOTE_PROBE_TTL_SEC:
+            return cached  # type: ignore[return-value]
+
+    lock_key = cache_key or url
+    lock = _REMOTE_PROBE_LOCKS.get(lock_key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _REMOTE_PROBE_LOCKS[lock_key] = lock
+
+    async with lock:
+        # Re-check cache after acquiring lock (deduplicates concurrent multi-tab polls)
+        now = time.time()
+        if cache_key and cache_key in _REMOTE_PROBE_CACHE:
+            ts, cached = _REMOTE_PROBE_CACHE[cache_key]
+            if now - ts < _REMOTE_PROBE_TTL_SEC:
+                return cached  # type: ignore[return-value]
+
+        last_err: str | None = None
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.get(url, headers=headers)
+                if resp.status_code == 200:
+                    res = (200, resp.json(), None)
+                    if cache_key:
+                        _REMOTE_PROBE_CACHE[cache_key] = (time.time(), res)
+                    return res
+                last_err = f"HTTP {resp.status_code}"
+                if resp.status_code in (401, 403, 404):
+                    break
+            except Exception as exc:  # noqa: BLE001
+                last_err = str(exc)[:120]
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+
+        return (0, None, last_err or "Connection failed")
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup / shutdown hooks."""
@@ -53,6 +114,21 @@ async def lifespan(app: FastAPI):
         bootstrap_schema()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Neo4j bootstrap skipped (service may not be ready): %s", exc)
+    # Sync PostgreSQL investigation assignments onto Neo4j :Document nodes
+    try:
+        from sqlalchemy import text
+        from app.orchestration.graph_db import sync_document_investigations
+
+        async with async_engine.connect() as conn:
+            res = await conn.execute(
+                text("SELECT id::text, investigation_id::text FROM evidence_files")
+            )
+            pairs = [(r[0], r[1]) for r in res.all()]
+        if pairs:
+            updated = sync_document_investigations(pairs)
+            logger.info("Synced investigation_id for %d Neo4j document(s).", updated)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Neo4j investigation sync skipped: %s", exc)
     yield
     await async_engine.dispose()
     close_driver()
@@ -85,9 +161,11 @@ app.add_middleware(
 
 # ── Mount module routers ───────────────────────────────────────────
 # Lazy import to avoid circular deps and heavy AI-lib loading in the API process
+from app.ingestion.investigations_router import router as investigations_router  # noqa: E402
 from app.ingestion.router import router as ingestion_router          # noqa: E402
 from app.orchestration.router import router as orchestration_router  # noqa: E402
 
+app.include_router(investigations_router)
 app.include_router(ingestion_router)
 app.include_router(orchestration_router)
 # Future:
@@ -141,64 +219,83 @@ async def service_health():
     except Exception as exc:
         results["Neo4j"] = {"status": "unhealthy", "detail": str(exc)[:120]}
 
-    # ── Celery Worker ───────────────────────────────────────────
+    # ── Celery Worker (offloaded from event loop + 10s cache) ───
     try:
-        from app.worker.celery_app import celery_app
-        inspect = celery_app.control.inspect(timeout=3)
-        ping_response = inspect.ping()
-        if ping_response:
-            worker_names = list(ping_response.keys())
-            results["Celery Worker"] = {"status": "healthy", "detail": f"{len(worker_names)} worker(s): {', '.join(worker_names)}"}
+        import asyncio
+        now_ts = time.time()
+        cached_celery = _REMOTE_PROBE_CACHE.get("celery_ping")
+        if cached_celery and now_ts - cached_celery[0] < 10.0:
+            results["Celery Worker"] = cached_celery[1]  # type: ignore[assignment]
         else:
-            results["Celery Worker"] = {"status": "unhealthy", "detail": "No workers responded"}
+            def _ping_celery():
+                from app.worker.celery_app import celery_app
+                return celery_app.control.inspect(timeout=1.5).ping()
+
+            ping_response = await asyncio.to_thread(_ping_celery)
+            if ping_response:
+                worker_names = list(ping_response.keys())
+                res_obj = {"status": "healthy", "detail": f"{len(worker_names)} worker(s): {', '.join(worker_names)}"}
+                _REMOTE_PROBE_CACHE["celery_ping"] = (time.time(), res_obj)
+                results["Celery Worker"] = res_obj
+            else:
+                results["Celery Worker"] = {"status": "unhealthy", "detail": "No workers responded"}
     except Exception as exc:
         results["Celery Worker"] = {"status": "unhealthy", "detail": str(exc)[:120]}
 
-    # ── Ollama (LLM) & Colab GPU Tunnel ─────────────────────────
+    # ── Ollama (LLM) & Colab GPU Tunnel (parallel + single-flight cached) ──
+    import asyncio
     compute_cfg = get_compute_settings()
-    try:
-        import httpx
-        ollama_url, _ollama_model, _embed_model, ollama_headers, use_colab = resolve_ollama_target()
-        async with httpx.AsyncClient(timeout=8) as client:
-            resp = await client.get(f"{ollama_url}/api/tags", headers=ollama_headers)
-            if resp.status_code == 200:
-                models = [m["name"] for m in resp.json().get("models", [])]
+    ollama_url, _ollama_model, _embed_model, ollama_headers, use_colab = resolve_ollama_target()
+
+    async def _probe_ollama():
+        try:
+            code, payload, err = await _fetch_json_with_retry(
+                f"{ollama_url}/api/tags",
+                headers=ollama_headers,
+                timeout=6.0,
+                cache_key=f"ollama_tags::{ollama_url}",
+            )
+            if code == 200 and payload is not None:
+                models = [m["name"] for m in payload.get("models", [])]
                 if use_colab:
                     mode_label = "Colab GPU"
                 elif compute_cfg["compute_mode"] == "colab" and not compute_cfg["colab_url"]:
                     mode_label = "Local fallback (no Colab URL set)"
                 else:
                     mode_label = "Local"
-                results["Ollama"] = {"status": "healthy", "detail": f"{mode_label} • {len(models)} model(s) loaded"}
-            else:
-                results["Ollama"] = {"status": "unhealthy", "detail": f"HTTP {resp.status_code}"}
-    except Exception as exc:
-        results["Ollama"] = {"status": "unhealthy", "detail": str(exc)[:120]}
+                return {"status": "healthy", "detail": f"{mode_label} • {len(models)} model(s) loaded"}
+            return {"status": "unhealthy", "detail": err or f"HTTP {code}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "unhealthy", "detail": str(exc)[:120]}
 
-    # ── Colab GPU Tunnel ────────────────────────────────────────
-    try:
-        import httpx
-        if not compute_cfg["colab_url"]:
-            results["Colab GPU"] = {
-                "status": "healthy" if compute_cfg["compute_mode"] == "local" else "unhealthy",
-                "detail": "Local mode active" if compute_cfg["compute_mode"] == "local" else "No COLAB_URL configured",
-            }
-        else:
+    async def _probe_colab():
+        try:
+            if not compute_cfg["colab_url"]:
+                return {
+                    "status": "healthy" if compute_cfg["compute_mode"] == "local" else "unhealthy",
+                    "detail": "Local mode active" if compute_cfg["compute_mode"] == "local" else "No COLAB_URL configured",
+                }
             headers = build_colab_headers(compute_cfg["colab_auth_token"])
-            async with httpx.AsyncClient(timeout=8) as client:
-                r = await client.get(f"{compute_cfg['colab_url']}/health", headers=headers)
-                if r.status_code == 200:
-                    d = r.json()
-                    gpu = d.get("gpu", "GPU")
-                    parser = d.get("document_parser", "whisper-only")
-                    results["Colab GPU"] = {
-                        "status": "healthy",
-                        "detail": f"{gpu} • Whisper: {d.get('whisper_model', '?')} • {parser}",
-                    }
-                else:
-                    results["Colab GPU"] = {"status": "unhealthy", "detail": f"HTTP {r.status_code}"}
-    except Exception as exc:
-        results["Colab GPU"] = {"status": "unhealthy", "detail": str(exc)[:120]}
+            code, d, err = await _fetch_json_with_retry(
+                f"{compute_cfg['colab_url']}/health",
+                headers=headers,
+                timeout=6.0,
+                cache_key=f"colab_health::{compute_cfg['colab_url']}",
+            )
+            if code == 200 and d is not None:
+                gpu = d.get("gpu", "GPU")
+                parser = d.get("document_parser", "whisper-only")
+                return {
+                    "status": "healthy",
+                    "detail": f"{gpu} • Whisper: {d.get('whisper_model', '?')} • {parser}",
+                }
+            return {"status": "unhealthy", "detail": err or f"HTTP {code}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "unhealthy", "detail": str(exc)[:120]}
+
+    ollama_res, colab_res = await asyncio.gather(_probe_ollama(), _probe_colab())
+    results["Ollama"] = ollama_res
+    results["Colab GPU"] = colab_res
 
     # ── Storage Backend ─────────────────────────────────────────
     try:
@@ -239,8 +336,8 @@ async def system_settings():
 
 
 @app.get("/system/info", tags=["System"])
-async def system_info():
-    """Aggregated system information for the Admin dashboard."""
+async def system_info(investigation_id: str | None = None):
+    """Aggregated system information for the Admin and Overview dashboards."""
     import os
     from datetime import datetime, timezone
 
@@ -293,21 +390,29 @@ async def system_info():
     except:
         uptimes["Neo4j"] = None
 
-    # Celery Uptime & Task Count
+    # Celery Uptime & Task Count (offloaded + cached 15s)
     try:
-        from app.worker.celery_app import celery_app
-        inspect = celery_app.control.inspect(timeout=2)
-        stats = inspect.stats()
-        if stats:
-            max_uptime = 0
-            for worker_stats in stats.values():
-                worker_uptime = worker_stats.get("uptime", 0)
-                if worker_uptime > max_uptime:
-                    max_uptime = worker_uptime
-                celery_tasks_total += sum(worker_stats.get("total", {}).values())
-            uptimes["Celery Worker"] = max_uptime
+        import asyncio
+        cached_stats = _REMOTE_PROBE_CACHE.get("celery_stats")
+        if cached_stats and time.time() - cached_stats[0] < 15.0:
+            uptimes["Celery Worker"], celery_tasks_total = cached_stats[1]  # type: ignore[misc]
         else:
-            uptimes["Celery Worker"] = None
+            def _fetch_celery_stats():
+                from app.worker.celery_app import celery_app
+                return celery_app.control.inspect(timeout=1.5).stats()
+
+            stats = await asyncio.to_thread(_fetch_celery_stats)
+            if stats:
+                max_uptime = 0
+                for worker_stats in stats.values():
+                    worker_uptime = worker_stats.get("uptime", 0)
+                    if worker_uptime > max_uptime:
+                        max_uptime = worker_uptime
+                    celery_tasks_total += sum(worker_stats.get("total", {}).values())
+                uptimes["Celery Worker"] = max_uptime
+                _REMOTE_PROBE_CACHE["celery_stats"] = (time.time(), (max_uptime, celery_tasks_total))
+            else:
+                uptimes["Celery Worker"] = None
     except:
         uptimes["Celery Worker"] = None
 
@@ -357,46 +462,87 @@ async def system_info():
 
     # ── 4. Ollama Models ────────────────────────────────────────
     try:
-        import httpx
         ollama_url, _ollama_model, _embed_model, ollama_headers, _use_colab = resolve_ollama_target()
-        async with httpx.AsyncClient(timeout=8) as client:
-            resp = await client.get(f"{ollama_url}/api/tags", headers=ollama_headers)
-            if resp.status_code == 200:
-                models = resp.json().get("models", [])
-                info["ollama_models"] = [
-                    {
-                        "name": m.get("name", "unknown"),
-                        "size": m.get("size", 0),
-                        "size_formatted": f"{m.get('size', 0) / (1024**3):.1f} GB" if m.get("size") else "unknown",
-                        "parameter_size": m.get("details", {}).get("parameter_size", "unknown"),
-                        "quantization": m.get("details", {}).get("quantization_level", "unknown"),
-                    }
-                    for m in models
-                ]
-            else:
-                info["ollama_models"] = []
+        code, payload, _err = await _fetch_json_with_retry(
+            f"{ollama_url}/api/tags",
+            headers=ollama_headers,
+            timeout=10.0,
+            cache_key=f"ollama_tags::{ollama_url}",
+        )
+        if code == 200 and payload is not None:
+            models = payload.get("models", [])
+            info["ollama_models"] = [
+                {
+                    "name": m.get("name", "unknown"),
+                    "size": m.get("size", 0),
+                    "size_formatted": f"{m.get('size', 0) / (1024**3):.1f} GB" if m.get("size") else "unknown",
+                    "parameter_size": m.get("details", {}).get("parameter_size", "unknown"),
+                    "quantization": m.get("details", {}).get("quantization_level", "unknown"),
+                }
+                for m in models
+            ]
+        else:
+            info["ollama_models"] = []
     except Exception:
         info["ollama_models"] = []
 
     # ── 5. Neo4j Graph Summary ──────────────────────────────────
     try:
+        from app.orchestration.extractor import JUNK_ENTITY_NAMES
         from app.orchestration.graph_db import get_session as get_neo4j_session
-        with get_neo4j_session() as session:
-            result = session.run(
-                "MATCH (n) "
-                "RETURN labels(n)[0] AS label, count(n) AS cnt "
-                "ORDER BY cnt DESC"
-            )
-            node_counts = {record["label"]: record["cnt"] for record in result}
+        junk_names = list(JUNK_ENTITY_NAMES)
 
-            edge_result = session.run("MATCH ()-[r]->() RETURN count(r) AS cnt")
-            edge_count = edge_result.single()["cnt"]
+        def _fetch_graph_summary() -> dict:
+            with get_neo4j_session() as session:
+                inv_clean = (investigation_id or "").strip()
+                if inv_clean and inv_clean.lower() != "all":
+                    if inv_clean.lower() == "unassigned":
+                        doc_where = "d.investigation_id IS NULL"
+                        params: dict = {"junk_names": junk_names}
+                    else:
+                        doc_where = "d.investigation_id = $inv_id"
+                        params = {"inv_id": inv_clean, "junk_names": junk_names}
+                else:
+                    doc_where = "true"
+                    params = {"junk_names": junk_names}
 
-            info["graph"] = {
-                "total_nodes": sum(node_counts.values()),
-                "total_edges": edge_count,
-                "by_label": node_counts,
-            }
+                res = session.run(
+                    f"""
+                    MATCH (d:Document) WHERE {doc_where}
+                    WITH collect(DISTINCT d) AS docs
+                    OPTIONAL MATCH (d1:Document)-[dr]->() WHERE d1 IN docs
+                    WITH docs, count(DISTINCT dr) AS doc_edges
+                    OPTIONAL MATCH (d2:Document)-[:HAS_CHUNK]->(ch:Chunk) WHERE d2 IN docs
+                    WITH docs, doc_edges, count(DISTINCT ch) AS chunks
+                    OPTIONAL MATCH (d3:Document)-[:MENTIONS]->(e:Entity)
+                      WHERE d3 IN docs
+                        AND e.name IS NOT NULL
+                        AND size(trim(e.name)) >= 2
+                        AND NOT toLower(trim(e.name)) IN $junk_names
+                    WITH docs, doc_edges, chunks, count(DISTINCT e) AS entities
+                    OPTIONAL MATCH (d4:Document)-[:SUPPORTS|CONTRADICTS]->(c:Claim) WHERE d4 IN docs
+                    WITH docs, doc_edges, chunks, entities, count(DISTINCT c) AS claims
+                    OPTIONAL MATCH ()-[r:RELATED_TO]->() WHERE r.source_doc_id IN [d IN docs | d.id]
+                    WITH size(docs) AS documents, chunks, entities, claims, doc_edges, count(DISTINCT r) AS rel_edges
+                    RETURN documents, chunks, entities, claims, (doc_edges + rel_edges) AS total_edges
+                    """,
+                    **params,
+                )
+                rec = res.single()
+                by_label = {}
+                if rec:
+                    if rec["documents"]: by_label["Document"] = rec["documents"]
+                    if rec["entities"]: by_label["Entity"] = rec["entities"]
+                    if rec["claims"]: by_label["Claim"] = rec["claims"]
+                    if rec["chunks"]: by_label["Chunk"] = rec["chunks"]
+                edge_count = int(rec["total_edges"] or 0) if rec else 0
+                return {
+                    "total_nodes": sum(by_label.values()),
+                    "total_edges": edge_count,
+                    "by_label": by_label,
+                }
+
+        info["graph"] = await asyncio.to_thread(_fetch_graph_summary)
     except Exception as exc:
         info["graph"] = {"error": str(exc)[:120]}
 
@@ -446,6 +592,7 @@ async def update_admin_compute_settings(payload: ComputeSettingsUpdate):
                 detail="colab_url must be a valid http:// or https:// URL.",
             )
     updated = save_compute_settings(payload.model_dump(exclude_unset=True))
+    _clear_remote_probe_cache()
     return mask_compute_settings(updated)
 
 

@@ -5,17 +5,16 @@ Graph Ingestion Service
 Populates Neo4j from a Unified Evidence Schema JSON (output of Module 1).
 
 Steps:
-  1. Create / merge the :Document node (idempotent via MERGE on id)
+  1. Create / merge the :Document node (idempotent via MERGE on id, tagged with investigation_id)
   2. For each text chunk:
-     a. Generate a vector embedding via the local Ollama model
-     b. MERGE a :Chunk node with the embedding
-     c. Link it to the parent document via [:HAS_CHUNK]
-     d. Call the LLM extractor to get triples → MERGE :Entity nodes + edges
-     e. Call the LLM claim extractor → MERGE :Claim nodes + [:SUPPORTS]/[:CONTRADICTS]
-  3. Compute the initial trust score for the :Document node and store it
-
-Called as a Celery task (``orchestration.ingest_to_graph``) after the
-ingestion pipeline marks a file as COMPLETED.
+     a. Generate a vector embedding via the active Ollama model (batched)
+     b. MERGE a :Chunk node with chunk_index and embedding, linked via [:HAS_CHUNK]
+     c. Extract triples → MERGE :Entity nodes + [:MENTIONS] + [:RELATED_TO] edges
+     d. Extract claims with verbatim source quotes → MERGE :Claim nodes +
+        [:SUPPORTS]/[:CONTRADICTS] from :Document +
+        [:EXTRACTED_FROM {quote, doc_id, chunk_index}] to the exact :Chunk +
+        [:MENTIONS_ENTITY] to mentioned :Entity nodes
+  3. Compute and store the trust score for the :Document node
 """
 
 import logging
@@ -25,17 +24,15 @@ from datetime import date
 
 from app.core.compute_settings import resolve_ollama_target
 from app.orchestration.embeddings import get_embeddings_batch
-from app.orchestration.extractor import extract_triples_and_claims
+from app.orchestration.extractor import extract_triples_and_claims, is_junk_entity
 from app.orchestration.graph_db import get_session
 from app.orchestration.trust_scorer import compute_trust_score
 
 logger = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-MAX_CHUNKS = 15          # Reasonable cap to avoid long LLM processing times
+MAX_CHUNKS = 15
 
-# ── Source-type mapping ───────────────────────────────────────────────────────
-# Maps MIME types / file categories to the trust-scorer source_type vocabulary.
 MIME_TO_SOURCE_TYPE: dict[str, str] = {
     "application/pdf": "leaked_doc",
     "image/jpeg": "leaked_doc",
@@ -64,37 +61,45 @@ def _parse_date(value: str | None) -> date | None:
 
 # ── Neo4j write helpers ───────────────────────────────────────────────────────
 
-def _upsert_document(session, doc: dict, source_type: str, trust_score: float):
+def _upsert_document(
+    session,
+    doc: dict,
+    source_type: str,
+    trust_score: float,
+    investigation_id: str | None = None,
+):
     """MERGE a :Document node — safe to call multiple times (idempotent)."""
     pub_date = _parse_date(doc.get("metadata", {}).get("creation_date"))
     session.run(
         """
         MERGE (d:Document {id: $id})
         ON CREATE SET
-            d.title            = $title,
-            d.source_type      = $source_type,
+            d.title              = $title,
+            d.source_type        = $source_type,
             d.author_credibility = $author_credibility,
-            d.publication_date = $publication_date,
-            d.ingestion_date   = $ingestion_date,
+            d.publication_date   = $publication_date,
+            d.ingestion_date     = $ingestion_date,
             d.original_file_hash = $file_hash,
-            d.trust_score      = $trust_score
+            d.trust_score        = $trust_score,
+            d.investigation_id   = $investigation_id
         ON MATCH SET
-            d.trust_score      = $trust_score
+            d.trust_score        = $trust_score,
+            d.investigation_id   = $investigation_id
         """,
         id=doc["evidence_id"],
         title=doc.get("file_name", "Unknown"),
         source_type=source_type,
-        author_credibility=0.5,        # default; can be overridden via CredibilityOverride
+        author_credibility=0.5,
         publication_date=pub_date.isoformat() if pub_date else None,
         ingestion_date=date.today().isoformat(),
         file_hash=doc.get("original_file_hash", ""),
         trust_score=trust_score,
+        investigation_id=investigation_id,
     )
 
 
 def _upsert_entity(session, name: str, entity_type: str) -> str:
-    """MERGE an :Entity node and return its id."""
-    # Use a deterministic ID so the same entity is not duplicated
+    """MERGE an :Entity node and return its deterministic id."""
     entity_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{name.lower()}::{entity_type.lower()}"))
     session.run(
         """
@@ -158,23 +163,48 @@ def _create_related_to_edge(
     )
 
 
-def _upsert_chunk(session, chunk_id: str, doc_id: str, text: str, embedding: list[float]):
-    """MERGE a :Chunk node with its vector embedding and link to the parent Document."""
-    session.run(
-        """
-        MERGE (ch:Chunk {id: $chunk_id})
-        ON CREATE SET
-            ch.text      = $text,
-            ch.embedding = $embedding
-        ON MATCH SET
-            ch.text      = $text,
-            ch.embedding = $embedding
-        """,
-        chunk_id=chunk_id,
-        text=text,
-        embedding=embedding,
-    )
-    # Link chunk to parent document
+def _upsert_chunk(
+    session,
+    chunk_id: str,
+    doc_id: str,
+    chunk_index: int,
+    text: str,
+    embedding: list[float] | None,
+):
+    """MERGE a :Chunk node with text + optional vector embedding and link to Document."""
+    if embedding:
+        session.run(
+            """
+            MERGE (ch:Chunk {id: $chunk_id})
+            ON CREATE SET
+                ch.text        = $text,
+                ch.chunk_index = $chunk_index,
+                ch.embedding   = $embedding
+            ON MATCH SET
+                ch.text        = $text,
+                ch.chunk_index = $chunk_index,
+                ch.embedding   = $embedding
+            """,
+            chunk_id=chunk_id,
+            text=text,
+            chunk_index=chunk_index,
+            embedding=embedding,
+        )
+    else:
+        session.run(
+            """
+            MERGE (ch:Chunk {id: $chunk_id})
+            ON CREATE SET
+                ch.text        = $text,
+                ch.chunk_index = $chunk_index
+            ON MATCH SET
+                ch.text        = $text,
+                ch.chunk_index = $chunk_index
+            """,
+            chunk_id=chunk_id,
+            text=text,
+            chunk_index=chunk_index,
+        )
     session.run(
         """
         MATCH (d:Document {id: $doc_id})
@@ -186,8 +216,17 @@ def _upsert_chunk(session, chunk_id: str, doc_id: str, text: str, embedding: lis
     )
 
 
-def _upsert_claim(session, claim_text: str, doc_id: str, status: str):
-    """MERGE a :Claim node and create a [:SUPPORTS] or [:CONTRADICTS] edge from the Document."""
+def _upsert_claim(
+    session,
+    claim_text: str,
+    doc_id: str,
+    status: str,
+    chunk_id: str | None = None,
+    chunk_index: int | None = None,
+    source_quote: str = "",
+    entity_names: list[str] | None = None,
+):
+    """MERGE a :Claim node and link it to Document, exact source Chunk, and mentioned Entities."""
     claim_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, claim_text.lower().strip()))
     session.run(
         """
@@ -199,7 +238,6 @@ def _upsert_claim(session, claim_text: str, doc_id: str, status: str):
         claim_id=claim_id,
         claim_text=claim_text,
     )
-    # Create the directional evidence edge
     rel_type = "SUPPORTS" if status == "SUPPORTS" else "CONTRADICTS"
     session.run(
         f"""
@@ -211,6 +249,35 @@ def _upsert_claim(session, claim_text: str, doc_id: str, status: str):
         doc_id=doc_id,
         claim_id=claim_id,
     )
+    if chunk_id:
+        session.run(
+            """
+            MATCH (c:Claim {id: $claim_id})
+            MATCH (ch:Chunk {id: $chunk_id})
+            MERGE (c)-[r:EXTRACTED_FROM {doc_id: $doc_id}]->(ch)
+            SET r.quote       = CASE WHEN $quote <> '' THEN $quote ELSE r.quote END,
+                r.chunk_index = $chunk_index
+            """,
+            claim_id=claim_id,
+            chunk_id=chunk_id,
+            doc_id=doc_id,
+            quote=source_quote or "",
+            chunk_index=chunk_index,
+        )
+    if entity_names:
+        lowered = [n.strip().lower() for n in entity_names if not is_junk_entity(n)]
+        if lowered:
+            session.run(
+                """
+                MATCH (c:Claim {id: $claim_id})
+                MATCH (d:Document {id: $doc_id})-[:MENTIONS]->(e:Entity)
+                WHERE toLower(e.name) IN $names
+                MERGE (c)-[:MENTIONS_ENTITY]->(e)
+                """,
+                claim_id=claim_id,
+                doc_id=doc_id,
+                names=lowered,
+            )
     return claim_id
 
 
@@ -232,15 +299,12 @@ def _count_corroborating_docs(session, entity_names: list[str]) -> int:
 
 # ── Main ingestion entry point ────────────────────────────────────────────────
 
-def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict:
-    """Populate Neo4j from a single Unified Evidence Schema document.
-
-    Args:
-        unified_json: The parsed JSON from Module 1 (schema_builder output).
-
-    Returns:
-        Summary dict with counts of nodes and edges created.
-    """
+def ingest_document_to_graph(
+    unified_json: dict,
+    progress_callback=None,
+    investigation_id: str | None = None,
+) -> dict:
+    """Populate Neo4j from a single Unified Evidence Schema document."""
     doc_id = unified_json["evidence_id"]
     mime = unified_json.get("source_mime_type", "")
     file_type = unified_json.get("file_type", "")
@@ -249,9 +313,11 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
     pub_date_str = unified_json.get("metadata", {}).get("creation_date")
     pub_date = _parse_date(pub_date_str) or date.today()
 
-    logger.info("Ingesting document %s (source_type=%s) into Neo4j", doc_id, source_type)
+    logger.info(
+        "Ingesting document %s (source_type=%s, investigation_id=%s) into Neo4j",
+        doc_id, source_type, investigation_id,
+    )
 
-    # ── Collect text chunks (use pre-built chunks; only fall back to content if none) ──
     chunks: list[str] = []
     for chunk in unified_json.get("chunks", []):
         if isinstance(chunk, dict):
@@ -261,26 +327,27 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
     if not chunks and unified_json.get("content"):
         chunks.append(unified_json["content"][:4000])
 
-    # Cap at MAX_CHUNKS to prevent very long processing times
     chunks = chunks[:MAX_CHUNKS]
 
-    # ── Extract triples and claims in parallel (2 chunks at a time) ──────────
     _url, active_llm, active_embed, _hdrs, _use_colab = resolve_ollama_target()
-    all_triples = []
-    all_claims = []
     non_empty_chunks = [c for c in chunks if c and c.strip()]
     total_chunks = max(len(non_empty_chunks), 1)
 
     if progress_callback:
         progress_callback(step=f"LLM extraction 0/{total_chunks} ({active_llm})...", progress=5)
 
+    # Preserve chunk index alongside extracted triples & claims for exact provenance
+    chunk_results: dict[int, tuple[list[dict], list[dict]]] = {}
     completed_chunks = 0
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(extract_triples_and_claims, chunk_text) for chunk_text in non_empty_chunks]
-        for fut in as_completed(futures):
+        future_to_idx = {
+            pool.submit(extract_triples_and_claims, chunk_text): idx
+            for idx, chunk_text in enumerate(non_empty_chunks)
+        }
+        for fut in as_completed(future_to_idx):
+            idx = future_to_idx[fut]
             triples, claims = fut.result()
-            all_triples.extend(triples)
-            all_claims.extend(claims)
+            chunk_results[idx] = (triples, claims)
             completed_chunks += 1
             if progress_callback:
                 pct = 5 + int((completed_chunks / total_chunks) * 65)
@@ -289,7 +356,14 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
                     progress=pct,
                 )
 
-    # ── Batch-embed all chunks in 1 single HTTP call ──────────────────────────
+    all_triples: list[dict] = []
+    chunk_claims: list[tuple[int, dict]] = []
+    for idx in range(len(non_empty_chunks)):
+        t_list, c_list = chunk_results.get(idx, ([], []))
+        all_triples.extend(t_list)
+        for claim in c_list:
+            chunk_claims.append((idx, claim))
+
     if progress_callback:
         progress_callback(step=f"Embedding {len(non_empty_chunks)} chunk(s) ({active_embed})...", progress=78)
     chunk_embeddings: list[list[float]] = []
@@ -297,21 +371,20 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
         try:
             chunk_embeddings = get_embeddings_batch(non_empty_chunks)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Batch embedding failed for %s — skipping embeddings: %s", doc_id, exc)
+            logger.warning("Batch embedding failed for %s — saving chunks without embeddings: %s", doc_id, exc)
 
-    # Collect all entity names seen in this doc for corroboration lookup
     entity_names = list({
         name
         for t in all_triples
         for name in (t["subject"], t["object"])
-        if name
+        if name and not is_junk_entity(name)
     })
 
     stats = {"entities": 0, "mentions": 0, "relations": 0, "chunks": 0, "claims": 0}
 
     if progress_callback:
         progress_callback(
-            step=f"Writing {len(entity_names)} entities & {len(all_claims)} claims to Neo4j...",
+            step=f"Writing {len(entity_names)} entities & {len(chunk_claims)} claims to Neo4j...",
             progress=90,
         )
 
@@ -324,16 +397,25 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
             has_conflict=False,
             investigation_date=None,
         )
-        _upsert_document(session, unified_json, source_type, trust_score)
+        _upsert_document(
+            session,
+            unified_json,
+            source_type,
+            trust_score,
+            investigation_id=investigation_id,
+        )
 
-        # ── Write chunks with batched embeddings ──────────────────────────────
-        for idx, (chunk_text, embedding) in enumerate(zip(non_empty_chunks, chunk_embeddings)):
+        # Write ALL chunks (with embedding when available) so provenance links always resolve
+        for idx, chunk_text in enumerate(non_empty_chunks):
             chunk_id = f"{doc_id}::chunk::{idx}"
-            _upsert_chunk(session, chunk_id, doc_id, chunk_text, embedding)
+            emb = chunk_embeddings[idx] if idx < len(chunk_embeddings) else None
+            _upsert_chunk(session, chunk_id, doc_id, idx, chunk_text, emb)
             stats["chunks"] += 1
 
-        # ── Write entities and relationship edges ─────────────────────────────
+        # Write entities and relationship edges
         for triple in all_triples:
+            if is_junk_entity(triple["subject"]) or is_junk_entity(triple["object"]):
+                continue
             subj_id = _upsert_entity(session, triple["subject"], triple["subject_type"])
             obj_id = _upsert_entity(session, triple["object"], triple["object_type"])
 
@@ -353,9 +435,19 @@ def ingest_document_to_graph(unified_json: dict, progress_callback=None) -> dict
             stats["mentions"] += 2
             stats["relations"] += 1
 
-        # ── Write claims and evidence edges ───────────────────────────────────
-        for claim in all_claims:
-            _upsert_claim(session, claim["claim_text"], doc_id, claim["status"])
+        # Write claims with exact source chunk link, verbatim quote, and entity links
+        for idx, claim in chunk_claims:
+            chunk_id = f"{doc_id}::chunk::{idx}"
+            _upsert_claim(
+                session,
+                claim["claim_text"],
+                doc_id,
+                claim["status"],
+                chunk_id=chunk_id,
+                chunk_index=idx,
+                source_quote=claim.get("source_quote", ""),
+                entity_names=claim.get("entities", []),
+            )
             stats["claims"] += 1
 
     logger.info(

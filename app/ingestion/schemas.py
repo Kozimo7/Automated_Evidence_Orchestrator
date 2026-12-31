@@ -1,9 +1,42 @@
-"""Pydantic schemas for the Ingestion API request/response models."""
+"""Pydantic schemas for the Ingestion & Investigations API request/response models."""
 
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class InvestigationCreate(BaseModel):
+    """Create a new investigative project / folder."""
+
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class InvestigationUpdate(BaseModel):
+    """Update an investigation's name or description."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class InvestigationOut(BaseModel):
+    """Investigation metadata with live file count."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    file_count: int = 0
+
+
+class MoveInvestigationRequest(BaseModel):
+    """Assign or unassign an evidence file to an investigation."""
+
+    investigation_id: uuid.UUID | None = None
 
 
 class UploadResult(BaseModel):
@@ -29,6 +62,8 @@ class EvidenceFileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    investigation_id: uuid.UUID | None = None
+    investigation_name: str | None = None
     file_name: str
     file_type: str
     source_mime_type: str
@@ -40,3 +75,5 @@ class EvidenceFileOut(BaseModel):
     progress: int | None = None
     stage: str | None = None
     error: str | None = None
+    entity_count: int | None = None
+    claim_count: int | None = None
