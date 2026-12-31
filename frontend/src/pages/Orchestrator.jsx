@@ -1,24 +1,44 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  queryEvidence,
+  getDirectory,
+  getEntityDossier,
   queryGraph,
-  queryNodesByType,
 } from '../api/client';
-import { useToast } from '../components/ToastContext';
+import { useInvestigation } from '../components/InvestigationContext';
+import ClaimProvenanceDrawer from '../components/ClaimProvenanceDrawer';
+import {
+  EntityTypeBadge,
+  RelationsAndChains,
+  ClaimsLedger,
+} from '../components/EntityDossierPrimitives';
 import {
   IconSearch,
+  IconPerson,
+  IconOrg,
+  IconLocation,
+  IconAsset,
+  IconClaim,
+  IconDossier,
+  IconOrchestrator,
   IconZoomIn,
   IconZoomOut,
   IconFit,
-  IconArrowLeft,
-  IconArrowRight,
-  IconCopy,
-  IconCheck,
+  IconExternalLink,
   IconAlert,
-  IconOrchestrator,
+  IconArrowRight,
+  IconTable,
 } from '../components/Icons';
 import './Orchestrator.css';
+
+const DIRECTORY_TABS = [
+  { key: 'people', label: 'People', Icon: IconPerson },
+  { key: 'organizations', label: 'Orgs', Icon: IconOrg },
+  { key: 'locations', label: 'Locations', Icon: IconLocation },
+  { key: 'assets', label: 'Assets', Icon: IconAsset },
+  { key: 'claims', label: 'Claims', Icon: IconClaim },
+  { key: 'documents', label: 'Files', Icon: IconDossier },
+];
 
 function trustTierClass(score) {
   if (score >= 0.7) return 'trust-high';
@@ -26,508 +46,110 @@ function trustTierClass(score) {
   return 'trust-low';
 }
 
-export default function Orchestrator() {
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { notify } = useToast();
+/**
+ * Compute clean deterministic concentric radial positions for a focused 1–2 hop ego-graph
+ * so labels never pile up into an unreadable blob.
+ */
+function buildRadialLayout(rawNodes = [], rawEdges = [], width = 820, height = 560) {
+  if (!rawNodes.length) return { nodes: [], edges: [] };
+  const cx = width / 2;
+  const cy = height / 2;
 
-  // Query & Filter State
-  const initialParam = searchParams.get('q') || '';
-  const [searchQuery, setSearchQuery] = useState(initialParam);
-  const [investigationDate, setInvestigationDate] = useState(() =>
-    new Date().toISOString().split('T')[0]
+  const centerNode = rawNodes.find((n) => n.hop === 0) || rawNodes[0];
+  const hop1 = rawNodes.filter((n) => n.id !== centerNode.id && (n.hop === 1 || n.hop == null));
+  const hop2 = rawNodes.filter((n) => n.id !== centerNode.id && n.hop >= 2);
+
+  const positioned = new Map();
+  positioned.set(centerNode.id, { ...centerNode, x: cx, y: cy });
+
+  const r1 = Math.max(225, Math.min(300, 165 + hop1.length * 14));
+  hop1.forEach((node, idx) => {
+    const angle = (idx / Math.max(hop1.length, 1)) * Math.PI * 2 - Math.PI / 2;
+    positioned.set(node.id, {
+      ...node,
+      x: cx + Math.cos(angle) * r1,
+      y: cy + Math.sin(angle) * r1,
+      angle,
+    });
+  });
+
+  // Group hop-2 nodes near their connected hop-1 parent when possible
+  const parentAngle = new Map();
+  rawEdges.forEach((e) => {
+    const s = positioned.get(e.source);
+    const t = positioned.get(e.target);
+    if (s && s.hop === 1 && !t) parentAngle.set(e.target, s.angle);
+    if (t && t.hop === 1 && !s) parentAngle.set(e.source, t.angle);
+  });
+
+  const sortedHop2 = [...hop2].sort(
+    (a, b) => (parentAngle.get(a.id) ?? 0) - (parentAngle.get(b.id) ?? 0)
   );
-  const [depth, setDepth] = useState(2);
-  const [minTrust, setMinTrust] = useState(0.1);
-  const [suggestedEntities, setSuggestedEntities] = useState([]);
-  const [activeTypeFilter, setActiveTypeFilter] = useState('');
+  const r2 = r1 + 210;
+  sortedHop2.forEach((node, idx) => {
+    const angle = (idx / Math.max(sortedHop2.length, 1)) * Math.PI * 2 - Math.PI / 2 + 0.12;
+    positioned.set(node.id, {
+      ...node,
+      x: cx + Math.cos(angle) * r2,
+      y: cy + Math.sin(angle) * r2,
+      angle,
+    });
+  });
 
-  // Data State
-  const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
-  const [evidenceData, setEvidenceData] = useState(null);
-  const [selectedNode, setSelectedNode] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [copiedHash, setCopiedHash] = useState(false);
+  // Merge duplicate/parallel edges between the same unordered node pair so verb pills never stack
+  const pairGroups = new Map();
+  rawEdges.forEach((e) => {
+    const pairKey = [e.source, e.target].sort().join('::');
+    if (!pairGroups.has(pairKey)) pairGroups.set(pairKey, []);
+    pairGroups.get(pairKey).push(e);
+  });
 
-  // Simulation State
-  const [nodes, setNodes] = useState([]);
-  const [links, setLinks] = useState([]);
-  const nodesRef = useRef([]);
-  const linksRef = useRef([]);
-  const requestRef = useRef(null);
-  const draggingNodeRef = useRef(null);
-  const didPanRef = useRef(false);
+  const mergedEdges = [];
+  pairGroups.forEach((group, pairKey) => {
+    const first = group[0];
+    const uniqueVerbs = Array.from(
+      new Set(group.map((g) => g.relation_type || 'RELATED'))
+    );
+    const label =
+      uniqueVerbs.length > 2
+        ? `${uniqueVerbs.slice(0, 2).join(' · ')} +${uniqueVerbs.length - 2}`
+        : uniqueVerbs.join(' · ');
+    const sNode = positioned.get(first.source);
+    const tNode = positioned.get(first.target);
+    if (!sNode || !tNode) return;
+    const isHop1Edge = sNode.hop === 0 || tNode.hop === 0;
+    mergedEdges.push({
+      ...first,
+      id: `${pairKey}-${uniqueVerbs.join('-')}`,
+      relation_type: label,
+      all_verbs: uniqueVerbs,
+      isHop1Edge,
+      sourceNode: sNode,
+      targetNode: tNode,
+    });
+  });
+
+  const nodes = Array.from(positioned.values());
+  return { nodes, edges: mergedEdges };
+}
+
+function FocusedEgoGraph({ graphData, onSelectEntity, onOpenDoc }) {
   const svgRef = useRef(null);
   const viewportRef = useRef(null);
+  const [nodes, setNodes] = useState([]);
+  const [edges, setEdges] = useState([]);
+  const [selectedNode, setSelectedNode] = useState(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState(null);
+  const [transform, setTransform] = useState({ x: 0, y: 0, k: 0.85 });
 
-  // Zoom / Pan State
-  const [transform, setTransform] = useState({ x: 0, y: 0, k: 1 });
-  const isPanningRef = useRef(false);
+  const draggingRef = useRef(null);
+  const panningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0 });
+  const didMoveRef = useRef(false);
 
-  // ── 1. Load Suggested Entities (from Neo4j Entity nodes) ────────────────
-  useEffect(() => {
-    async function loadSuggestions() {
-      try {
-        const res = await queryNodesByType('Entity');
-        const names = (res?.nodes || [])
-          .map((n) => n.name)
-          .filter(Boolean);
-        const extracted = Array.from(new Set(names)).slice(0, 14);
-        setSuggestedEntities(extracted);
-        if (!initialParam && extracted.length > 0) {
-          setSearchQuery((prev) => prev || extracted[0]);
-        }
-      } catch (err) {
-        console.error('Failed to load entity suggestions:', err);
-      }
-    }
-    loadSuggestions();
-  }, [initialParam]);
-
-  // ── 2. Run Investigation Search ─────────────────────────────────────────
-  const handleSearch = useCallback(
-    async (nameOverride) => {
-      const target = (nameOverride !== undefined ? nameOverride : searchQuery).trim();
-      if (!target) return;
-
-      setLoading(true);
-      setError('');
-      setSelectedNode(null);
-      setActiveTypeFilter('');
-
-      try {
-        const [evResult, graphResult] = await Promise.all([
-          queryEvidence(target, investigationDate || null, Number(minTrust)),
-          queryGraph(target, investigationDate || null, Number(depth)),
-        ]);
-
-        setEvidenceData(evResult);
-
-        const docNodes = [];
-        const docEdges = [];
-        const targetLower = target.toLowerCase();
-        const matchedDoc = (evResult.evidence || []).find(
-          (doc) => doc.title && doc.title.toLowerCase().includes(targetLower)
-        );
-
-        if (matchedDoc) {
-          docNodes.push({
-            id: matchedDoc.doc_id,
-            name: matchedDoc.title || 'Untitled Document',
-            type: 'Document',
-            trust_score: matchedDoc.trust_score,
-            source_type: matchedDoc.source_type,
-            file_hash: matchedDoc.file_hash,
-          });
-
-          (matchedDoc.relations || []).forEach((rel) => {
-            docNodes.push({ id: rel.subject, name: rel.subject, type: 'Entity' });
-            docNodes.push({ id: rel.object, name: rel.object, type: 'Entity' });
-            docEdges.push({
-              source: matchedDoc.doc_id,
-              target: rel.subject,
-              relation_type: 'EXTRACTED_SUBJ',
-              isEvidenceLink: true,
-            });
-            docEdges.push({
-              source: matchedDoc.doc_id,
-              target: rel.object,
-              relation_type: 'EXTRACTED_OBJ',
-              isEvidenceLink: true,
-            });
-          });
-
-          (matchedDoc.claims || []).forEach((claim) => {
-            docNodes.push({
-              id: claim.claim_id,
-              name:
-                claim.claim_text.length > 38
-                  ? `${claim.claim_text.substring(0, 38)}...`
-                  : claim.claim_text,
-              full_text: claim.claim_text,
-              type: 'Claim',
-              status: claim.status,
-              relationship: claim.relationship,
-            });
-            docEdges.push({
-              source: matchedDoc.doc_id,
-              target: claim.claim_id,
-              relation_type: claim.relationship || 'CLAIMS',
-              isEvidenceLink: true,
-            });
-          });
-
-          (matchedDoc.chunks || []).forEach((chunk, idx) => {
-            const chunkId = chunk.chunk_id || `${matchedDoc.doc_id}-chunk-${idx}`;
-            docNodes.push({
-              id: chunkId,
-              name: `Chunk ${idx + 1}`,
-              full_text: chunk.text,
-              type: 'Chunk',
-            });
-            docEdges.push({
-              source: matchedDoc.doc_id,
-              target: chunkId,
-              relation_type: 'HAS_CHUNK',
-              isEvidenceLink: true,
-            });
-          });
-
-          const map = new Map();
-          docNodes.forEach((d) => map.set(d.id, d));
-          setGraphData({ nodes: Array.from(map.values()), edges: docEdges });
-        } else {
-          const rawNodes = graphResult.nodes || [];
-          (evResult.evidence || []).forEach((doc) => {
-            docNodes.push({
-              id: doc.doc_id,
-              name: doc.title || 'Untitled Document',
-              type: 'Document',
-              trust_score: doc.trust_score,
-              source_type: doc.source_type,
-              file_hash: doc.file_hash,
-            });
-
-            const matchedTargetNode = rawNodes.find((n) =>
-              n.name.toLowerCase().includes(targetLower)
-            );
-            docEdges.push({
-              source: doc.doc_id,
-              target: matchedTargetNode?.id || target,
-              relation_type: 'MENTIONS',
-              isEvidenceLink: true,
-            });
-
-            (doc.relations || []).forEach((rel) => {
-              const matchSubj = rawNodes.find(
-                (n) => n.name.toLowerCase() === rel.subject.toLowerCase()
-              );
-              const matchObj = rawNodes.find(
-                (n) => n.name.toLowerCase() === rel.object.toLowerCase()
-              );
-              if (matchSubj) {
-                docEdges.push({
-                  source: doc.doc_id,
-                  target: matchSubj.id,
-                  relation_type: 'ASSERTS',
-                  isEvidenceLink: true,
-                });
-              }
-              if (matchObj) {
-                docEdges.push({
-                  source: doc.doc_id,
-                  target: matchObj.id,
-                  relation_type: 'ASSERTS',
-                  isEvidenceLink: true,
-                });
-              }
-            });
-
-            (doc.claims || []).forEach((claim) => {
-              docNodes.push({
-                id: claim.claim_id,
-                name:
-                  claim.claim_text.length > 38
-                    ? `${claim.claim_text.substring(0, 38)}...`
-                    : claim.claim_text,
-                full_text: claim.claim_text,
-                type: 'Claim',
-                status: claim.status,
-                relationship: claim.relationship,
-              });
-              docEdges.push({
-                source: doc.doc_id,
-                target: claim.claim_id,
-                relation_type: claim.relationship || 'CLAIMS',
-                isEvidenceLink: true,
-              });
-            });
-
-            (doc.chunks || []).forEach((chunk, idx) => {
-              const chunkId = chunk.chunk_id || `${doc.doc_id}-chunk-${idx}`;
-              docNodes.push({
-                id: chunkId,
-                name: `Chunk ${idx + 1}`,
-                full_text: chunk.text,
-                type: 'Chunk',
-              });
-              docEdges.push({
-                source: doc.doc_id,
-                target: chunkId,
-                relation_type: 'HAS_CHUNK',
-                isEvidenceLink: true,
-              });
-            });
-          });
-
-          const allNodesMap = new Map();
-          rawNodes.forEach((n) => allNodesMap.set(n.id, n));
-          docNodes.forEach((d) => allNodesMap.set(d.id, d));
-
-          setGraphData({
-            nodes: Array.from(allNodesMap.values()),
-            edges: [...(graphResult.edges || []), ...docEdges],
-          });
-        }
-      } catch (err) {
-        console.error(err);
-        setError(
-          'Graph query failed. Confirm that FastAPI, Neo4j, and Ollama are running and at least one document is ingested.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [searchQuery, investigationDate, depth, minTrust]
-  );
-
-  const handleTypeQuery = useCallback(async (nodeType) => {
-    setLoading(true);
-    setError('');
-    setSelectedNode(null);
-    setActiveTypeFilter(nodeType);
-    setGraphData({ nodes: [], edges: [] });
-
-    try {
-      const result = await queryNodesByType(nodeType);
-      setGraphData(result || { nodes: [], edges: [] });
-    } catch (err) {
-      console.error(err);
-      setError(`Failed to fetch ${nodeType} nodes from Neo4j.`);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Re-run active search when initial param or filter controls change
-  useEffect(() => {
-    if (searchQuery.trim() && !activeTypeFilter) {
-      handleSearch(searchQuery);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [investigationDate, depth, minTrust, initialParam]);
-
-  // ── 3. Settled Force-Directed Physics Simulation ────────────────────────
-  const runSimulation = useCallback((simNodes, simLinks, maxSteps = 200) => {
-    cancelAnimationFrame(requestRef.current);
-
-    const rect = svgRef.current?.getBoundingClientRect();
-    const width = rect?.width > 100 ? rect.width : 760;
-    const height = rect?.height > 100 ? rect.height : 520;
-    const center = { x: width / 2, y: height / 2 };
-
-    const repulsion = 4200;
-    const attraction = 0.032;
-    const docGravity = 0.012;
-    const otherGravity = 0.0008;
-    const friction = 0.82;
-    let step = 0;
-
-    function tick() {
-      let totalEnergy = 0;
-
-      for (let i = 0; i < simNodes.length; i++) {
-        const n1 = simNodes[i];
-        if (n1.dragging || n1.fixed) continue;
-
-        for (let j = 0; j < simNodes.length; j++) {
-          if (i === j) continue;
-          const n2 = simNodes[j];
-          const dx = n2.x - n1.x;
-          const dy = n2.y - n1.y;
-          const distSq = dx * dx + dy * dy + 0.5;
-          const dist = Math.sqrt(distSq);
-          if (dist < 340) {
-            const force = repulsion / distSq;
-            n1.vx -= (dx / dist) * force;
-            n1.vy -= (dy / dist) * force;
-          }
-        }
-
-        const g = n1.type === 'Document' ? docGravity : otherGravity;
-        n1.vx += (center.x - n1.x) * g;
-        n1.vy += (center.y - n1.y) * g;
-      }
-
-      for (let i = 0; i < simLinks.length; i++) {
-        const link = simLinks[i];
-        const s = link.sourceNode;
-        const t = link.targetNode;
-        const dx = t.x - s.x;
-        const dy = t.y - s.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const targetDist = link.isEvidenceLink ? 155 : 230;
-        const force = (dist - targetDist) * attraction;
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
-
-        if (!s.dragging && !s.fixed) {
-          s.vx += fx;
-          s.vy += fy;
-        }
-        if (!t.dragging && !t.fixed) {
-          t.vx -= fx;
-          t.vy -= fy;
-        }
-      }
-
-      for (let i = 0; i < simNodes.length; i++) {
-        const n = simNodes[i];
-        if (!n.dragging && !n.fixed) {
-          n.x += n.vx;
-          n.y += n.vy;
-          n.vx *= friction;
-          n.vy *= friction;
-          totalEnergy += Math.abs(n.vx) + Math.abs(n.vy);
-        } else {
-          n.vx = 0;
-          n.vy = 0;
-        }
-      }
-
-      setNodes([...simNodes]);
-      step += 1;
-
-      if (draggingNodeRef.current || (step < maxSteps && totalEnergy > 0.25)) {
-        requestRef.current = requestAnimationFrame(tick);
-      }
-    }
-
-    requestRef.current = requestAnimationFrame(tick);
-  }, []);
-
-  useEffect(() => {
-    if (!graphData.nodes || graphData.nodes.length === 0) {
-      cancelAnimationFrame(requestRef.current);
-      nodesRef.current = [];
-      linksRef.current = [];
-      setNodes([]);
-      setLinks([]);
-      return;
-    }
-
-    const rect = svgRef.current?.getBoundingClientRect();
-    const width = rect?.width > 100 ? rect.width : 760;
-    const height = rect?.height > 100 ? rect.height : 520;
-
-    const prevMap = new Map(nodesRef.current.map((n) => [n.id, n]));
-    const count = graphData.nodes.length;
-
-    const initialNodes = graphData.nodes.map((node, idx) => {
-      const existing = prevMap.get(node.id);
-      const angle = (idx / Math.max(count, 1)) * Math.PI * 2;
-      const radius = 90 + (idx % 3) * 45;
-      return {
-        ...node,
-        x: existing ? existing.x : width / 2 + Math.cos(angle) * radius,
-        y: existing ? existing.y : height / 2 + Math.sin(angle) * radius,
-        fixed: existing ? existing.fixed : false,
-        vx: 0,
-        vy: 0,
-      };
-    });
-
-    const nodeLookup = new Map(initialNodes.map((n) => [n.id, n]));
-    const initialLinks = (graphData.edges || [])
-      .map((edge) => ({
-        ...edge,
-        sourceNode: nodeLookup.get(edge.source),
-        targetNode: nodeLookup.get(edge.target),
-      }))
-      .filter((l) => l.sourceNode && l.targetNode);
-
-    nodesRef.current = initialNodes;
-    linksRef.current = initialLinks;
-    setNodes(initialNodes);
-    setLinks(initialLinks);
-    setTransform({ x: 0, y: 0, k: 1 });
-
-    runSimulation(initialNodes, initialLinks, 220);
-
-    return () => cancelAnimationFrame(requestRef.current);
-  }, [graphData, runSimulation]);
-
-  // ── 4. Canvas Interaction Handlers ──────────────────────────────────────
-  function handleNodeMouseDown(e, node) {
-    e.stopPropagation();
-    node.dragging = true;
-    node.fixed = true;
-    draggingNodeRef.current = node;
-    runSimulation(nodesRef.current, linksRef.current, 120);
-  }
-
-  function handleMouseMove(e) {
-    if (draggingNodeRef.current && svgRef.current) {
-      const svgRect = svgRef.current.getBoundingClientRect();
-      const mouseX = (e.clientX - svgRect.left - transform.x) / transform.k;
-      const mouseY = (e.clientY - svgRect.top - transform.y) / transform.k;
-      draggingNodeRef.current.x = mouseX;
-      draggingNodeRef.current.y = mouseY;
-      draggingNodeRef.current.vx = 0;
-      draggingNodeRef.current.vy = 0;
-      setNodes([...nodesRef.current]);
-      return;
-    }
-
-    if (isPanningRef.current) {
-      const dx = e.clientX - panStartRef.current.x;
-      const dy = e.clientY - panStartRef.current.y;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didPanRef.current = true;
-      setTransform((prev) => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
-      panStartRef.current = { x: e.clientX, y: e.clientY };
-    }
-  }
-
-  function handleMouseUp() {
-    if (draggingNodeRef.current) {
-      draggingNodeRef.current.dragging = false;
-      draggingNodeRef.current = null;
-    }
-    isPanningRef.current = false;
-  }
-
-  function handleBgMouseDown(e) {
-    isPanningRef.current = true;
-    didPanRef.current = false;
-    panStartRef.current = { x: e.clientX, y: e.clientY };
-  }
-
-  function handleBgClick() {
-    if (!didPanRef.current) {
-      setSelectedNode(null);
-    }
-  }
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    function onWheel(e) {
-      e.preventDefault();
-      const factor = 1.1;
-      setTransform((prev) => {
-        const nextK = e.deltaY < 0 ? prev.k * factor : prev.k / factor;
-        return {
-          ...prev,
-          k: Math.min(Math.max(nextK, 0.3), 3.0),
-        };
-      });
-    }
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  function zoomBy(multiplier) {
-    setTransform((prev) => ({
-      ...prev,
-      k: Math.min(Math.max(prev.k * multiplier, 0.3), 3.0),
-    }));
-  }
-
-  function fitToView() {
-    const currentNodes = nodesRef.current;
-    if (!currentNodes.length || !svgRef.current) {
+  const fitView = useCallback((targetNodes) => {
+    const list = targetNodes || nodes;
+    if (!list.length || !svgRef.current) {
       setTransform({ x: 0, y: 0, k: 1 });
       return;
     }
@@ -536,16 +158,16 @@ export default function Orchestrator() {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    currentNodes.forEach((n) => {
+    list.forEach((n) => {
       if (n.x < minX) minX = n.x;
       if (n.x > maxX) maxX = n.x;
       if (n.y < minY) minY = n.y;
       if (n.y > maxY) maxY = n.y;
     });
-    const pad = 80;
-    const spanX = Math.max(maxX - minX + pad * 2, 200);
-    const spanY = Math.max(maxY - minY + pad * 2, 200);
-    const k = Math.min(Math.max(Math.min(rect.width / spanX, rect.height / spanY), 0.35), 1.6);
+    const pad = 140;
+    const spanX = Math.max(maxX - minX + pad * 2, 280);
+    const spanY = Math.max(maxY - minY + pad * 2, 260);
+    const k = Math.min(Math.max(Math.min(rect.width / spanX, rect.height / spanY), 0.32), 1.25);
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
     setTransform({
@@ -553,20 +175,471 @@ export default function Orchestrator() {
       y: rect.height / 2 - cy * k,
       k,
     });
+  }, [nodes]);
+
+  useEffect(() => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    const w = rect?.width > 120 ? rect.width : 820;
+    const h = rect?.height > 120 ? rect.height : 560;
+    const layout = buildRadialLayout(graphData?.nodes || [], graphData?.edges || [], w, h);
+    setNodes(layout.nodes);
+    setEdges(layout.edges);
+    setSelectedNode(null);
+    const timer = setTimeout(() => fitView(layout.nodes), 30);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphData]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    function onWheel(e) {
+      e.preventDefault();
+      const factor = 1.1;
+      setTransform((prev) => ({
+        ...prev,
+        k: Math.min(Math.max(e.deltaY < 0 ? prev.k * factor : prev.k / factor, 0.3), 2.6),
+      }));
+    }
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  function handleNodeDown(e, node) {
+    e.stopPropagation();
+    draggingRef.current = node.id;
+    didMoveRef.current = false;
   }
 
-  async function handleCopyNodeHash(hash) {
-    try {
-      await navigator.clipboard.writeText(hash);
-      setCopiedHash(true);
-      notify('Copied SHA-256 digest to clipboard.', 'info', 2200);
-      setTimeout(() => setCopiedHash(false), 1800);
-    } catch {
-      notify('Clipboard unavailable.', 'error');
+  function handleBgDown(e) {
+    panningRef.current = true;
+    didMoveRef.current = false;
+    panStartRef.current = { x: e.clientX, y: e.clientY };
+  }
+
+  function handleMouseMove(e) {
+    if (draggingRef.current && svgRef.current) {
+      didMoveRef.current = true;
+      const rect = svgRef.current.getBoundingClientRect();
+      const mx = (e.clientX - rect.left - transform.x) / transform.k;
+      const my = (e.clientY - rect.top - transform.y) / transform.k;
+      const dragId = draggingRef.current;
+      setNodes((prev) => prev.map((n) => (n.id === dragId ? { ...n, x: mx, y: my } : n)));
+      return;
+    }
+    if (panningRef.current) {
+      const dx = e.clientX - panStartRef.current.x;
+      const dy = e.clientY - panStartRef.current.y;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) didMoveRef.current = true;
+      setTransform((prev) => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
+      panStartRef.current = { x: e.clientX, y: e.clientY };
     }
   }
 
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  function handleMouseUp() {
+    draggingRef.current = null;
+    panningRef.current = false;
+  }
+
+  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
+  const nodeEdges = useMemo(() => {
+    if (!selectedNode) return [];
+    return edges.filter((e) => e.source === selectedNode.id || e.target === selectedNode.id);
+  }, [selectedNode, edges]);
+
+  return (
+    <div className="ego-graph-wrap">
+      <div className="ego-graph-bar">
+        <div className="ego-legend mono">
+          <span className="ego-leg-item"><span className="ego-dot dot-focus" />Center</span>
+          <span className="ego-leg-item"><span className="ego-dot dot-person" />Person</span>
+          <span className="ego-leg-item"><span className="ego-dot dot-org" />Org</span>
+          <span className="ego-leg-item"><span className="ego-dot dot-loc" />Location</span>
+          <span className="ego-leg-item"><span className="ego-dot dot-asset" />Asset</span>
+        </div>
+        <div className="ego-tools">
+          <span className="mono muted" style={{ fontSize: '0.72rem' }}>
+            {nodes.length} NODES · {edges.length} EDGES
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setTransform((p) => ({ ...p, k: Math.min(p.k * 1.2, 2.6) }))}
+            aria-label="Zoom in"
+          >
+            <IconZoomIn size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setTransform((p) => ({ ...p, k: Math.max(p.k / 1.2, 0.3) }))}
+            aria-label="Zoom out"
+          >
+            <IconZoomOut size={14} />
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => fitView()}>
+            <IconFit size={13} />
+            <span>Fit</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={viewportRef}
+        className="ego-viewport"
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onMouseDown={handleBgDown}
+        onClick={() => {
+          if (!didMoveRef.current) setSelectedNode(null);
+        }}
+      >
+        {nodes.length === 0 ? (
+          <div className="ego-empty">
+            <IconOrchestrator size={26} />
+            <p>No direct entity-to-entity links found for this actor within the selected filters.</p>
+          </div>
+        ) : (
+          <svg ref={svgRef} className="ego-svg" role="img" aria-label="Focused entity relationship graph">
+            <defs>
+              <pattern
+                id="ego-grid-dots"
+                width="30"
+                height="30"
+                patternUnits="userSpaceOnUse"
+                patternTransform={`translate(${transform.x % 30}, ${transform.y % 30}) scale(${transform.k})`}
+              >
+                <circle cx="1" cy="1" r="1" className="ego-grid-dot" />
+              </pattern>
+              <marker
+                id="ego-arrow"
+                viewBox="0 0 10 10"
+                refX="22"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" className="ego-arrow-fill" />
+              </marker>
+            </defs>
+
+            <rect width="100%" height="100%" fill="url(#ego-grid-dots)" />
+
+            <g transform={`translate(${transform.x}, ${transform.y}) scale(${transform.k})`}>
+              {/* Edges with clean non-overlapping predicate verb pills */}
+              {edges.map((ed) => {
+                const s = nodeMap.get(ed.source) || ed.sourceNode;
+                const t = nodeMap.get(ed.target) || ed.targetNode;
+                if (!s || !t) return null;
+                // Position pill slightly closer to outer node (0.56 from center) for radial separation
+                const frac = s.hop === 0 ? 0.56 : t.hop === 0 ? 0.44 : 0.5;
+                const mx = s.x + (t.x - s.x) * frac;
+                const my = s.y + (t.y - s.y) * frac;
+                const activeFocusId = hoveredNodeId || selectedNode?.id;
+                const isHighlighted =
+                  activeFocusId && (ed.source === activeFocusId || ed.target === activeFocusId);
+                const showVerbPill =
+                  ed.isHop1Edge || isHighlighted || edges.length <= 12;
+                const label = ed.relation_type || 'RELATED';
+                const displayLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
+                const boxW = Math.min(Math.max(displayLabel.length * 6.2 + 12, 46), 160);
+
+                return (
+                  <g
+                    key={ed.id}
+                    className={`ego-edge-group ${
+                      activeFocusId && !isHighlighted ? 'ego-dimmed' : ''
+                    }`}
+                  >
+                    <line
+                      x1={s.x}
+                      y1={s.y}
+                      x2={t.x}
+                      y2={t.y}
+                      className={`ego-edge-line ${isHighlighted ? 'ego-edge-highlight' : ''}`}
+                      markerEnd="url(#ego-arrow)"
+                    />
+                    {showVerbPill && (
+                      <>
+                        <rect
+                          x={mx - boxW / 2}
+                          y={my - 9}
+                          width={boxW}
+                          height={18}
+                          rx={6}
+                          className="ego-verb-bg"
+                        />
+                        <text x={mx} y={my + 3.5} textAnchor="middle" className="ego-verb-text mono">
+                          {displayLabel}
+                        </text>
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Nodes */}
+              {nodes.map((node) => {
+                const isCenter = node.hop === 0;
+                const isSelected = selectedNode?.id === node.id;
+                const etype = (node.entity_type || 'other').toLowerCase();
+                const displayName =
+                  node.name.length > 24 ? `${node.name.slice(0, 23)}…` : node.name;
+
+                return (
+                  <g
+                    key={node.id}
+                    transform={`translate(${node.x}, ${node.y})`}
+                    className={`ego-node-group ego-type-${etype} ${isCenter ? 'ego-node-center' : ''} ${
+                      isSelected ? 'ego-node-selected' : ''
+                    }`}
+                    onMouseEnter={() => setHoveredNodeId(node.id)}
+                    onMouseLeave={() => setHoveredNodeId((prev) => (prev === node.id ? null : prev))}
+                    onMouseDown={(e) => handleNodeDown(e, node)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!didMoveRef.current) setSelectedNode(node);
+                    }}
+                  >
+                    {etype === 'organization' ? (
+                      <rect x={-13} y={-13} width={26} height={26} rx={6} className="ego-shape" />
+                    ) : etype === 'location' ? (
+                      <polygon points="0,-15 15,0 0,15 -15,0" className="ego-shape" />
+                    ) : etype === 'asset' ? (
+                      <polygon points="0,-14 14,11 -14,11" className="ego-shape" />
+                    ) : (
+                      <circle r={isCenter ? 16 : 13} className="ego-shape" />
+                    )}
+
+                    {isCenter && <circle r={22} className="ego-center-ring" />}
+
+                    <text y={isCenter ? 34 : 28} textAnchor="middle" className="ego-node-label">
+                      {displayName}
+                    </text>
+                    <text y={isCenter ? 46 : 40} textAnchor="middle" className="ego-node-sub mono">
+                      {(node.entity_type || 'ENTITY').toUpperCase()}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        )}
+      </div>
+
+      {selectedNode && (
+        <div className="ego-inspector-bar">
+          <div className="ego-inspector-main">
+            <div className="flex items-center gap-8" style={{ flexWrap: 'wrap' }}>
+              <strong>{selectedNode.name}</strong>
+              <EntityTypeBadge type={selectedNode.entity_type || 'Entity'} />
+              <span className="mono muted" style={{ fontSize: '0.73rem' }}>
+                {nodeEdges.length} VISIBLE LINK{nodeEdges.length === 1 ? '' : 'S'}
+              </span>
+            </div>
+            {nodeEdges.length > 0 && (
+              <div className="ego-inspector-edges">
+                {nodeEdges.slice(0, 4).map((ed) => (
+                  <span key={ed.id} className="ego-mini-triple">
+                    <span>{ed.sourceNode?.name}</span>
+                    <span className="edp-verb-pill mono">{ed.relation_type}</span>
+                    <span>{ed.targetNode?.name}</span>
+                    {ed.source_doc_id && (
+                      <button
+                        type="button"
+                        className="ego-mini-doc"
+                        onClick={() => onOpenDoc && onOpenDoc(ed.source_doc_id)}
+                        title={ed.source_doc_title || 'Open source exhibit'}
+                      >
+                        <IconExternalLink size={11} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {selectedNode.hop !== 0 && (
+            <button
+              type="button"
+              className="btn btn-accent btn-sm"
+              onClick={() => onSelectEntity && onSelectEntity(selectedNode.name)}
+            >
+              <span>Pivot to {selectedNode.name}</span>
+              <IconArrowRight size={13} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Orchestrator() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { activeInvestigationId, activeInvestigation } = useInvestigation();
+
+  // Directory State
+  const [directory, setDirectory] = useState(null);
+  const [dirTab, setDirTab] = useState('people');
+  const [dirFilter, setDirFilter] = useState('');
+  const [loadingDir, setLoadingDir] = useState(true);
+
+  // Active Investigation Target & Filters
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('q') || '');
+  const [activeEntity, setActiveEntity] = useState(() => searchParams.get('q') || '');
+  const [investigationDate, setInvestigationDate] = useState(() =>
+    new Date().toISOString().split('T')[0]
+  );
+  const [depth, setDepth] = useState(2);
+  const [minTrust, setMinTrust] = useState(0);
+  const [viewMode, setViewMode] = useState('dossier'); // 'dossier' | 'graph'
+
+  // Loaded Subject State
+  const [entityDossier, setEntityDossier] = useState(null);
+  const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
+  const [loadingSubject, setLoadingSubject] = useState(false);
+  const [error, setError] = useState('');
+  const [activeClaimId, setActiveClaimId] = useState(null);
+  const [expandedDocIds, setExpandedDocIds] = useState({});
+  const initialQueryRef = useRef(searchParams.get('q'));
+
+  // 1. Load Categorized Directory (scoped by active investigation)
+  const loadDirectory = useCallback(async () => {
+    setLoadingDir(true);
+    setError('');
+    try {
+      const data = await getDirectory(activeInvestigationId);
+      setDirectory(data);
+
+      const dirNames = new Set(
+        [
+          ...(data?.people || []),
+          ...(data?.organizations || []),
+          ...(data?.locations || []),
+          ...(data?.assets || []),
+          ...(data?.other || []),
+        ].map((e) => (e.name || '').toLowerCase())
+      );
+
+      setActiveEntity((prev) => {
+        const fromUrl = initialQueryRef.current;
+        initialQueryRef.current = null;
+        if (fromUrl && (dirNames.size === 0 || dirNames.has(fromUrl.toLowerCase()))) {
+          setSearchInput(fromUrl);
+          return fromUrl;
+        }
+        if (prev && dirNames.has(prev.toLowerCase())) return prev;
+        const pick = data?.people?.[0]?.name || data?.organizations?.[0]?.name || '';
+        setSearchInput(pick);
+        return pick;
+      });
+    } catch (err) {
+      setError(err.message || 'Failed to load investigation directory from Neo4j.');
+    } finally {
+      setLoadingDir(false);
+    }
+  }, [activeInvestigationId]);
+
+  useEffect(() => {
+    loadDirectory();
+  }, [loadDirectory]);
+
+  // 2. Load Entity Dossier + Focused Ego-Graph whenever activeEntity or filters change
+  const loadEntity = useCallback(
+    async (entityName) => {
+      const target = (entityName || '').trim();
+      if (!target) {
+        setEntityDossier(null);
+        setGraphData({ nodes: [], edges: [] });
+        return;
+      }
+      setLoadingSubject(true);
+      setError('');
+      try {
+        const [dossierRes, graphRes] = await Promise.all([
+          getEntityDossier(target, {
+            investigationDate: investigationDate || null,
+            minTrust: Number(minTrust),
+            investigationId: activeInvestigationId,
+          }),
+          queryGraph(target, investigationDate || null, Number(depth), activeInvestigationId),
+        ]);
+        setEntityDossier(dossierRes);
+        setGraphData(graphRes || { nodes: [], edges: [] });
+      } catch (err) {
+        setError(
+          err.message ||
+            'Failed to interrogate knowledge graph. Verify FastAPI and Neo4j are running.'
+        );
+      } finally {
+        setLoadingSubject(false);
+      }
+    },
+    [investigationDate, minTrust, depth, activeInvestigationId]
+  );
+
+  useEffect(() => {
+    if (activeEntity) {
+      loadEntity(activeEntity);
+    } else {
+      setEntityDossier(null);
+      setGraphData({ nodes: [], edges: [] });
+    }
+  }, [activeEntity, loadEntity]);
+
+  function handleSelectEntity(name) {
+    setSearchInput(name);
+    setActiveEntity(name);
+    setSearchParams({ q: name }, { replace: true });
+  }
+
+  function handleFormSubmit(e) {
+    e.preventDefault();
+    if (!searchInput.trim()) return;
+    handleSelectEntity(searchInput.trim());
+  }
+
+  function handleClaimStatusUpdated(updated) {
+    setEntityDossier((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        claims: (prev.claims || []).map((c) =>
+          c.claim_id === updated.claim_id
+            ? { ...c, status: updated.status, verification_note: updated.verification_note }
+            : c
+        ),
+      };
+    });
+    setDirectory((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        claims: (prev.claims || []).map((c) =>
+          c.claim_id === updated.claim_id
+            ? { ...c, status: updated.status, verification_note: updated.verification_note }
+            : c
+        ),
+      };
+    });
+  }
+
+  const activeDirItems = useMemo(() => {
+    const raw = (directory && directory[dirTab]) || [];
+    const q = dirFilter.trim().toLowerCase();
+    if (!q) return raw;
+    return raw.filter((item) => {
+      const label = item.name || item.claim_text || item.title || '';
+      return label.toLowerCase().includes(q);
+    });
+  }, [directory, dirTab, dirFilter]);
+
+  const counts = entityDossier?.counts || { relations: 0, chains: 0, claims: 0, documents: 0 };
 
   return (
     <div className="orchestrator-page">
@@ -574,128 +647,34 @@ export default function Orchestrator() {
         <div className="page-header-copy">
           <h1>Evidence Orchestrator</h1>
           <p>
-            Interrogate bi-temporal entity relationships, inspect source claims, and verify multi-document trust scores.
+            Browse People, Institutions, Locations, Assets, and Claims — trace{' '}
+            <span className="mono">X → Y → Z</span> connections and verify source quotes
+            {activeInvestigation ? ` in ${activeInvestigation.name}` : ''}.
           </p>
         </div>
         <div className="page-header-actions">
-          <span className="panel-meta">
-            {nodes.length} NODES · {links.length} EDGES
-          </span>
+          <div className="segmented-toggle" role="group" aria-label="Investigation view mode">
+            <button
+              type="button"
+              className={`seg-btn ${viewMode === 'dossier' ? 'seg-btn-active' : ''}`}
+              onClick={() => setViewMode('dossier')}
+              aria-pressed={viewMode === 'dossier'}
+            >
+              <IconTable size={14} />
+              <span>Connections &amp; Claims</span>
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${viewMode === 'graph' ? 'seg-btn-active' : ''}`}
+              onClick={() => setViewMode('graph')}
+              aria-pressed={viewMode === 'graph'}
+            >
+              <IconOrchestrator size={14} />
+              <span>Focused Graph</span>
+            </button>
+          </div>
         </div>
       </header>
-
-      {/* Investigation Controls Bar */}
-      <section className="panel orch-controls" aria-label="Graph query and bi-temporal filters">
-        <form
-          className="orch-search-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSearch();
-          }}
-        >
-          <div className="orch-search-input-wrap">
-            <span className="orch-search-icon" aria-hidden="true">
-              <IconSearch size={15} />
-            </span>
-            <input
-              type="text"
-              className="input orch-search-input"
-              placeholder="Search entity or document title (fuzzy matching enabled)..."
-              aria-label="Entity or document name"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <div className="orch-param-group">
-            <label className="orch-param">
-              <span className="orch-param-label">As of Date</span>
-              <input
-                type="date"
-                className="input mono orch-date-input"
-                value={investigationDate}
-                onChange={(e) => setInvestigationDate(e.target.value)}
-              />
-            </label>
-
-            <label className="orch-param">
-              <span className="orch-param-label">Hop Depth</span>
-              <select
-                className="select mono orch-compact-select"
-                value={depth}
-                onChange={(e) => setDepth(Number(e.target.value))}
-              >
-                <option value={1}>1 hop</option>
-                <option value={2}>2 hops</option>
-                <option value={3}>3 hops</option>
-              </select>
-            </label>
-
-            <label className="orch-param">
-              <span className="orch-param-label">Min Trust</span>
-              <select
-                className="select mono orch-compact-select"
-                value={minTrust}
-                onChange={(e) => setMinTrust(Number(e.target.value))}
-              >
-                <option value={0}>0.00 (All)</option>
-                <option value={0.1}>0.10+</option>
-                <option value={0.3}>0.30+</option>
-                <option value={0.5}>0.50+</option>
-                <option value={0.7}>0.70+</option>
-              </select>
-            </label>
-          </div>
-
-          <button type="submit" className="btn btn-accent" disabled={loading}>
-            {loading ? 'Querying...' : 'Investigate'}
-          </button>
-        </form>
-
-        <div className="orch-subbar">
-          <div className="orch-type-filters" role="group" aria-label="Fetch nodes by class">
-            <span className="orch-sub-label">Fetch Node Class:</span>
-            {[
-              { type: 'Entity', label: 'Entities', glyph: 'glyph-entity' },
-              { type: 'Document', label: 'Documents', glyph: 'glyph-document' },
-              { type: 'Claim', label: 'Claims', glyph: 'glyph-claim' },
-              { type: 'Chunk', label: 'Chunks', glyph: 'glyph-chunk' },
-            ].map((item) => (
-              <button
-                key={item.type}
-                type="button"
-                className={`btn btn-sm type-filter-btn ${activeTypeFilter === item.type ? 'type-filter-active' : ''}`}
-                onClick={() => handleTypeQuery(item.type)}
-                disabled={loading}
-              >
-                <span className={`node-glyph ${item.glyph}`} aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {suggestedEntities.length > 0 && (
-            <div className="orch-suggestions">
-              <span className="orch-sub-label">Suggested:</span>
-              <div className="orch-suggestion-chips">
-                {suggestedEntities.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`suggestion-chip ${searchQuery === name ? 'suggestion-chip-active' : ''}`}
-                    onClick={() => {
-                      setSearchQuery(name);
-                      handleSearch(name);
-                    }}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
 
       {error && (
         <div className="notice-banner notice-error" role="alert" style={{ marginBottom: 16 }}>
@@ -703,511 +682,392 @@ export default function Orchestrator() {
             <IconAlert size={16} />
             <span>{error}</span>
           </div>
+          <button type="button" className="btn btn-sm" onClick={loadDirectory}>
+            Retry
+          </button>
         </div>
       )}
 
-      {/* Main Split: Graph Canvas + Dossier Inspector */}
-      <div className="orch-workspace">
-        <section className="panel orch-canvas-panel" aria-label="Interactive knowledge graph">
+      <div className="orch-shell">
+        {/* Left Rail: Tabbed Investigation Directory */}
+        <aside className="panel orch-directory" aria-label="Investigation directory">
           <div className="panel-header">
-            <h2 className="panel-title">Graph Canvas</h2>
-            <div className="orch-canvas-tools">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => zoomBy(1.2)}
-                aria-label="Zoom in"
-                title="Zoom in"
-              >
-                <IconZoomIn size={15} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => zoomBy(1 / 1.2)}
-                aria-label="Zoom out"
-                title="Zoom out"
-              >
-                <IconZoomOut size={15} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={fitToView}
-                title="Fit graph to viewport"
-              >
-                <IconFit size={14} />
-                <span>Fit</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setGraphData({ nodes: [], edges: [] });
-                  setSelectedNode(null);
-                  setActiveTypeFilter('');
-                }}
-              >
-                Clear
-              </button>
-            </div>
+            <h2 className="panel-title">Directory</h2>
+            <span className="panel-meta">
+              {directory?.counts?.documents ?? 0} FILES
+            </span>
           </div>
 
-          <div
-            ref={viewportRef}
-            className="graph-viewport"
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
-            onMouseDown={handleBgMouseDown}
-            onClick={handleBgClick}
-          >
-            {loading && (
-              <div className="graph-loading-overlay">
-                <div className="mono graph-loading-pill">QUERYING KNOWLEDGE GRAPH...</div>
-              </div>
-            )}
-
-            {!loading && nodes.length === 0 && (
-              <div className="graph-empty-overlay">
-                <IconOrchestrator size={28} />
-                <p>Enter an entity or document above, or pick a node class to map connections.</p>
-              </div>
-            )}
-
-            <svg ref={svgRef} className="graph-svg" role="img" aria-label="Evidence relationship graph">
-              <defs>
-                <pattern
-                  id="graph-coord-dots"
-                  width="32"
-                  height="32"
-                  patternUnits="userSpaceOnUse"
-                  patternTransform={`translate(${transform.x % 32}, ${transform.y % 32}) scale(${transform.k})`}
+          <div className="orch-dir-tabs" role="tablist" aria-label="Directory categories">
+            {DIRECTORY_TABS.map(({ key, label, Icon }) => {
+              const cnt = directory?.counts?.[key] ?? 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={dirTab === key}
+                  className={`orch-dir-tab ${dirTab === key ? 'orch-dir-tab-active' : ''}`}
+                  onClick={() => {
+                    setDirTab(key);
+                    setDirFilter('');
+                  }}
                 >
-                  <circle cx="1" cy="1" r="1" className="graph-dot-mark" />
-                </pattern>
-                <marker
-                  id="edge-arrow"
-                  viewBox="0 0 10 10"
-                  refX="20"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-default" />
-                </marker>
-                <marker
-                  id="edge-arrow-ev"
-                  viewBox="0 0 10 10"
-                  refX="20"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" className="arrow-evidence" />
-                </marker>
-              </defs>
-
-              <rect width="100%" height="100%" fill="url(#graph-coord-dots)" />
-
-              <g transform={`translate(${transform.x}, ${transform.y}) scale(${transform.k})`}>
-                {/* Edges */}
-                {links.map((link, idx) => {
-                  const s = link.sourceNode;
-                  const t = link.targetNode;
-                  if (!s || !t) return null;
-                  const isEvidence = Boolean(link.isEvidenceLink);
-                  const midX = (s.x + t.x) / 2;
-                  const midY = (s.y + t.y) / 2;
-
-                  return (
-                    <g key={`edge-${idx}`}>
-                      <line
-                        x1={s.x}
-                        y1={s.y}
-                        x2={t.x}
-                        y2={t.y}
-                        className={`edge-line ${isEvidence ? 'edge-evidence' : 'edge-relation'}`}
-                        markerEnd={isEvidence ? 'url(#edge-arrow-ev)' : 'url(#edge-arrow)'}
-                      />
-                      {!isEvidence && link.relation_type && (
-                        <text x={midX} y={midY - 5} className="edge-label">
-                          {link.relation_type}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-
-                {/* Nodes */}
-                {nodes.map((node) => {
-                  const isCentral =
-                    Boolean(trimmedQuery) &&
-                    node.name.toLowerCase().includes(trimmedQuery);
-                  const isSelected = selectedNode?.id === node.id;
-                  const isDoc = node.type === 'Document';
-                  const isClaim = node.type === 'Claim';
-                  const isChunk = node.type === 'Chunk';
-
-                  return (
-                    <g
-                      key={node.id}
-                      className={`node-group ${isSelected ? 'node-selected' : ''}`}
-                      transform={`translate(${node.x || 0}, ${node.y || 0})`}
-                      onMouseDown={(e) => handleNodeMouseDown(e, node)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedNode(node);
-                      }}
-                    >
-                      {isSelected && (
-                        <circle
-                          r={isDoc ? 22 : isCentral ? 26 : 19}
-                          className="node-selection-ring"
-                        />
-                      )}
-
-                      {isDoc ? (
-                        <rect
-                          x={-13}
-                          y={-13}
-                          width={26}
-                          height={26}
-                          className="node-shape node-doc"
-                        />
-                      ) : isClaim ? (
-                        <polygon
-                          points="0,-15 14,10 -14,10"
-                          className="node-shape node-claim"
-                        />
-                      ) : isChunk ? (
-                        <rect
-                          x={-7}
-                          y={-7}
-                          width={14}
-                          height={14}
-                          className="node-shape node-chunk"
-                        />
-                      ) : (
-                        <circle
-                          r={isCentral ? 18 : 12}
-                          className={`node-shape ${isCentral ? 'node-entity-focus' : 'node-entity'}`}
-                        />
-                      )}
-
-                      {!isChunk && (
-                        <text y={isDoc ? 28 : isCentral ? 33 : 27} className="node-label">
-                          {node.name}
-                        </text>
-                      )}
-                      {!isChunk && !isClaim && (
-                        <text y={isDoc ? 39 : isCentral ? 44 : 38} className="node-sublabel">
-                          {node.type.toUpperCase()}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
-
-            {/* Fixed Legend Bar */}
-            <div className="graph-legend mono" aria-label="Graph node legend">
-              <span className="legend-item">
-                <span className="node-glyph glyph-entity" /> Entity
-              </span>
-              <span className="legend-item">
-                <span className="node-glyph glyph-document" /> Document
-              </span>
-              <span className="legend-item">
-                <span className="node-glyph glyph-claim" /> Claim
-              </span>
-              <span className="legend-item">
-                <span className="node-glyph glyph-chunk" /> Chunk
-              </span>
-              <span className="legend-zoom">{Math.round(transform.k * 100)}%</span>
-            </div>
-          </div>
-        </section>
-
-        {/* Right Inspector Panel */}
-        <aside className="panel orch-inspector" aria-label="Investigation inspector">
-          <div className="panel-header">
-            <h2 className="panel-title">
-              {selectedNode ? 'Node Inspector' : 'Investigation Summary'}
-            </h2>
-            {selectedNode && evidenceData && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setSelectedNode(null)}
-              >
-                <IconArrowLeft size={13} />
-                <span>Summary</span>
-              </button>
-            )}
+                  <Icon size={13} />
+                  <span>{label}</span>
+                  <span className="mono orch-dir-cnt">{cnt}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="orch-inspector-body">
-            {selectedNode ? (
-              <div className="inspector-section">
-                <div className="inspector-head">
-                  <div>
-                    <h3 className="inspector-title">{selectedNode.name}</h3>
-                    <span className="format-tag" style={{ marginTop: 6 }}>
-                      {selectedNode.type}
-                    </span>
-                  </div>
-                  {selectedNode.type === 'Document' && selectedNode.trust_score !== undefined && (
-                    <span
-                      className={`trust-pill mono ${trustTierClass(selectedNode.trust_score)}`}
-                    >
-                      T={Number(selectedNode.trust_score).toFixed(2)}
-                    </span>
-                  )}
-                </div>
+          <div className="orch-dir-search-wrap">
+            <span className="orch-dir-search-icon" aria-hidden="true">
+              <IconSearch size={14} />
+            </span>
+            <input
+              type="search"
+              className="input orch-dir-search"
+              placeholder={`Filter ${DIRECTORY_TABS.find((t) => t.key === dirTab)?.label.toLowerCase() || 'items'}...`}
+              aria-label="Filter directory items"
+              value={dirFilter}
+              onChange={(e) => setDirFilter(e.target.value)}
+            />
+          </div>
 
-                {selectedNode.type === 'Document' && (
-                  <div className="inspector-doc-meta">
-                    {selectedNode.file_hash && (
-                      <div className="inspector-hash-block">
-                        <div className="field-label">SHA-256 Digest</div>
-                        <div className="inspector-hash-row">
-                          <code className="mono">{selectedNode.file_hash.slice(0, 24)}...</code>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            aria-label="Copy SHA-256 digest"
-                            onClick={() => handleCopyNodeHash(selectedNode.file_hash)}
-                          >
-                            {copiedHash ? <IconCheck size={13} /> : <IconCopy size={13} />}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
-                      style={{ width: '100%' }}
-                      onClick={() => navigate(`/files/${selectedNode.id}`)}
-                    >
-                      <span>Open Evidence Record</span>
-                      <IconArrowRight size={14} />
-                    </button>
-                  </div>
-                )}
-
-                {selectedNode.type === 'Claim' || selectedNode.type === 'Chunk' ? (
-                  <div className="inspector-text-block">
-                    <div className="field-label">Full Extracted Text</div>
-                    <p className="inspector-quote">
-                      {selectedNode.full_text || 'No full text stored on this node.'}
-                    </p>
-                    {selectedNode.type === 'Claim' && selectedNode.status && (
-                      <div className="inspector-status-line">
-                        <span className="field-label" style={{ marginBottom: 0 }}>
-                          Verification Status
-                        </span>
-                        <span className="mono format-tag">{selectedNode.status}</span>
-                      </div>
-                    )}
-                  </div>
-                ) : selectedNode.type === 'Document' ? (
-                  <div className="inspector-relations-block">
-                    <div className="field-label">Connected Entities &amp; Claims</div>
-                    {(() => {
-                      const outgoing = links.filter(
-                        (l) => l.sourceNode?.id === selectedNode.id && l.targetNode
-                      );
-                      if (outgoing.length === 0) {
-                        return <p className="muted" style={{ fontSize: '0.84rem' }}>No outgoing connections in current subgraph.</p>;
-                      }
-                      return (
-                        <ul className="inspector-edge-list">
-                          {outgoing.slice(0, 20).map((l, i) => (
-                            <li
-                              key={i}
-                              className="inspector-edge-item"
-                              tabIndex={0}
-                              onClick={() => setSelectedNode(l.targetNode)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setSelectedNode(l.targetNode);
-                                }
-                              }}
-                            >
-                              <span className="mono edge-pred">{l.relation_type}</span>
-                              <span className="truncate">{l.targetNode.name}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      );
-                    })()}
-                  </div>
-                ) : (
-                  <div className="inspector-relations-block">
-                    <div className="field-label">Corroborating Documents</div>
-                    {(() => {
-                      const connectedDocs = links
-                        .filter(
-                          (l) =>
-                            (l.targetNode?.id === selectedNode.id &&
-                              l.sourceNode?.type === 'Document') ||
-                            (l.sourceNode?.id === selectedNode.id &&
-                              l.targetNode?.type === 'Document')
-                        )
-                        .map((l) =>
-                          l.targetNode?.id === selectedNode.id ? l.sourceNode : l.targetNode
-                        );
-                      const uniqueDocs = Array.from(
-                        new Map(connectedDocs.map((d) => [d.id, d])).values()
-                      );
-
-                      if (uniqueDocs.length === 0) {
-                        return (
-                          <p className="muted" style={{ fontSize: '0.84rem' }}>
-                            No directly connected evidence documents in the active query context.
-                          </p>
-                        );
-                      }
-
-                      return (
-                        <div className="evidence-chain-list">
-                          {uniqueDocs.map((doc) => (
-                            <article
-                              key={doc.id}
-                              className="evidence-chain-card clickable"
-                              tabIndex={0}
-                              onClick={() => setSelectedNode(doc)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setSelectedNode(doc);
-                                }
-                              }}
-                            >
-                              <div className="chain-card-head">
-                                <span className="chain-card-title truncate">{doc.name}</span>
-                                {doc.trust_score !== undefined && (
-                                  <span
-                                    className={`trust-pill mono ${trustTierClass(doc.trust_score)}`}
-                                  >
-                                    T={Number(doc.trust_score).toFixed(2)}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="muted" style={{ fontSize: '0.78rem', textTransform: 'capitalize' }}>
-                                Source: {doc.source_type?.replace('_', ' ') || 'unclassified'}
-                              </div>
-                            </article>
-                          ))}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
+          <div className="orch-dir-list">
+            {loadingDir ? (
+              <div className="orch-dir-skeleton">
+                <div className="skeleton-line" />
+                <div className="skeleton-line" style={{ width: '82%' }} />
+                <div className="skeleton-line" style={{ width: '90%' }} />
+                <div className="skeleton-line" style={{ width: '74%' }} />
               </div>
-            ) : evidenceData ? (
-              <div className="inspector-section">
-                <div className="inspector-head">
-                  <div>
-                    <h3 className="inspector-title">{evidenceData.entity}</h3>
-                    <div className="muted" style={{ fontSize: '0.82rem' }}>
-                      {evidenceData.evidence_count} corroborating source
-                      {evidenceData.evidence_count === 1 ? '' : 's'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Probabilistic Claim Confidence Meter */}
-                <div className="confidence-box">
-                  <div className="confidence-head">
-                    <span className="field-label" style={{ marginBottom: 0 }}>
-                      Claim Confidence
-                    </span>
-                    <span className="confidence-pct mono">
-                      {((evidenceData.claim_confidence || 0) * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  <div className="confidence-track" aria-hidden="true">
-                    <div
-                      className="confidence-fill"
-                      style={{ width: `${Math.min((evidenceData.claim_confidence || 0) * 100, 100)}%` }}
-                    />
-                  </div>
-                  <div className="mono muted" style={{ fontSize: '0.7rem', marginTop: 8 }}>
-                    1 - ∏(1 - T(eᵢ)) across {evidenceData.evidence_count} evidence record(s)
-                  </div>
-                </div>
-
-                <div className="field-label" style={{ marginTop: 18 }}>
-                  Ranked Evidence Chain
-                </div>
-
-                {(evidenceData.evidence || []).length === 0 ? (
-                  <p className="muted" style={{ fontSize: '0.85rem' }}>
-                    No documents met the minimum trust threshold ({Number(minTrust).toFixed(2)}) for this query.
-                  </p>
-                ) : (
-                  <div className="evidence-chain-list">
-                    {evidenceData.evidence.map((ev) => (
-                      <article key={ev.doc_id} className="evidence-chain-card">
-                        <div className="chain-card-head">
-                          <h4 className="chain-card-title">{ev.title}</h4>
-                          <span className={`trust-pill mono ${trustTierClass(ev.trust_score)}`}>
-                            T={Number(ev.trust_score).toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="chain-card-meta">
-                          <span>Source: {ev.source_type?.replace('_', ' ') || 'unknown'}</span>
-                          <span className="mono">Corroborations: {ev.corroboration_count}</span>
-                        </div>
-                        {ev.relations && ev.relations.length > 0 && (
-                          <div className="chain-relations">
-                            {ev.relations.map((rel, idx) => (
-                              <div key={idx} className="chain-relation-row">
-                                <span className="mono edge-pred">{rel.predicate}</span>
-                                <span>{rel.object}</span>
-                                {(rel.valid_from || rel.valid_to) && (
-                                  <span className="mono muted chain-dates">
-                                    {rel.valid_from || '—'} → {rel.valid_to || 'present'}
-                                  </span>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          style={{ marginTop: 8, paddingLeft: 0 }}
-                          onClick={() => navigate(`/files/${ev.doc_id}`)}
-                        >
-                          <span>Inspect Document</span>
-                          <IconArrowRight size={13} />
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                )}
+            ) : activeDirItems.length === 0 ? (
+              <div className="orch-dir-empty">
+                <p className="muted">No items match this category/filter.</p>
               </div>
+            ) : dirTab === 'claims' ? (
+              activeDirItems.map((claim) => (
+                <button
+                  key={claim.claim_id}
+                  type="button"
+                  className="orch-dir-row orch-dir-claim-row"
+                  onClick={() => setActiveClaimId(claim.claim_id)}
+                >
+                  <div className="orch-dir-claim-top">
+                    <span className={`claim-status-pill mono status-${(claim.status || 'UNVERIFIED').toLowerCase()}`}>
+                      {claim.status || 'UNVERIFIED'}
+                    </span>
+                    <span className="mono muted" style={{ fontSize: '0.68rem' }}>
+                      {claim.doc_count} DOC{claim.doc_count === 1 ? '' : 'S'}
+                    </span>
+                  </div>
+                  <span className="orch-dir-claim-text">{claim.claim_text}</span>
+                </button>
+              ))
+            ) : dirTab === 'documents' ? (
+              activeDirItems.map((doc) => (
+                <button
+                  key={doc.doc_id}
+                  type="button"
+                  className="orch-dir-row"
+                  onClick={() => navigate(`/dossier?doc=${encodeURIComponent(doc.doc_id)}`)}
+                >
+                  <span className="orch-dir-name truncate" title={doc.title}>
+                    {doc.title}
+                  </span>
+                  <span className="mono orch-dir-meta">
+                    {doc.entity_count}E · {doc.claim_count}C
+                  </span>
+                </button>
+              ))
             ) : (
-              <div className="empty-state" style={{ padding: '40px 16px' }}>
-                <div className="empty-state-icon">
-                  <IconSearch size={24} />
-                </div>
-                <h3>No active query</h3>
-                <p>
-                  Run an entity or document investigation to compute claim confidence and ranked evidence provenance.
-                </p>
-              </div>
+              activeDirItems.map((ent) => {
+                const isSelected =
+                  activeEntity && ent.name.toLowerCase() === activeEntity.toLowerCase();
+                return (
+                  <button
+                    key={ent.id || ent.name}
+                    type="button"
+                    className={`orch-dir-row ${isSelected ? 'orch-dir-row-active' : ''}`}
+                    onClick={() => handleSelectEntity(ent.name)}
+                  >
+                    <span className="orch-dir-name truncate" title={ent.name}>
+                      {ent.name}
+                    </span>
+                    <span className="mono orch-dir-meta">
+                      {ent.doc_count}f · {ent.relation_count}r
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
         </aside>
+
+        {/* Right Stage: Controls + Structured Connections / Focused Graph */}
+        <div className="orch-stage">
+          <section className="panel orch-query-strip" aria-label="Investigation query and bi-temporal filters">
+            <form className="orch-query-form" onSubmit={handleFormSubmit}>
+              <div className="orch-query-input-wrap">
+                <span className="orch-query-icon" aria-hidden="true">
+                  <IconSearch size={15} />
+                </span>
+                <input
+                  type="text"
+                  className="input orch-query-input"
+                  placeholder="Jump to any person, institution, location, or asset..."
+                  aria-label="Entity name"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+              </div>
+
+              <label className="orch-filter-field">
+                <span className="orch-filter-label">As of Date</span>
+                <input
+                  type="date"
+                  className="input mono orch-compact-input"
+                  value={investigationDate}
+                  onChange={(e) => setInvestigationDate(e.target.value)}
+                />
+              </label>
+
+              <label className="orch-filter-field">
+                <span className="orch-filter-label">Graph Hops</span>
+                <select
+                  className="select mono orch-compact-select"
+                  value={depth}
+                  onChange={(e) => setDepth(Number(e.target.value))}
+                >
+                  <option value={1}>1 hop</option>
+                  <option value={2}>2 hops</option>
+                </select>
+              </label>
+
+              <label className="orch-filter-field">
+                <span className="orch-filter-label">Min Trust</span>
+                <select
+                  className="select mono orch-compact-select"
+                  value={minTrust}
+                  onChange={(e) => setMinTrust(Number(e.target.value))}
+                >
+                  <option value={0}>All</option>
+                  <option value={0.2}>0.20+</option>
+                  <option value={0.4}>0.40+</option>
+                  <option value={0.6}>0.60+</option>
+                </select>
+              </label>
+
+              <button type="submit" className="btn btn-accent btn-sm" disabled={loadingSubject}>
+                {loadingSubject ? 'Loading...' : 'Investigate'}
+              </button>
+            </form>
+          </section>
+
+          {!activeEntity ? (
+            <section className="panel">
+              <div className="empty-state">
+                <div className="empty-state-icon">
+                  <IconOrchestrator size={28} />
+                </div>
+                <h3>Select a person, organization, or claim</h3>
+                <p>
+                  Pick any actor from the directory on the left to inspect all cross-file{' '}
+                  <span className="mono">X → Y → Z</span> relationships, claims with verbatim source passages, and a focused relationship graph.
+                </p>
+              </div>
+            </section>
+          ) : loadingSubject && !entityDossier ? (
+            <section className="panel" style={{ padding: 20 }}>
+              <div className="skeleton-line" style={{ width: '45%', height: 22 }} />
+              <div className="skeleton-block" style={{ height: 140, marginTop: 14 }} />
+              <div className="skeleton-block" style={{ height: 180, marginTop: 14 }} />
+            </section>
+          ) : (
+            <>
+              {/* Active Entity Summary Band */}
+              {entityDossier && (
+                <section className="panel orch-subject-band" aria-label="Selected entity summary">
+                  <div className="orch-subject-head">
+                    <div className="orch-subject-title-row">
+                      <h2>{entityDossier.entity}</h2>
+                      <EntityTypeBadge type={entityDossier.entity_type} />
+                    </div>
+                    <div className="orch-subject-stats mono">
+                      <span>{counts.relations} RELATIONS</span>
+                      <span>{counts.chains} CHAINS</span>
+                      <span>{counts.claims} CLAIMS</span>
+                      <span>{counts.documents} EXHIBITS</span>
+                      <span
+                        className={`orch-conf-pill ${trustTierClass(
+                          entityDossier.claim_confidence || 0
+                        )}`}
+                        title="Aggregated corroboration confidence: 1 - Π(1 - T(eᵢ))"
+                      >
+                        CONF {((entityDossier.claim_confidence || 0) * 100).toFixed(0)}%
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {viewMode === 'graph' ? (
+                <section className="panel" aria-label="Focused entity relationship graph">
+                  <FocusedEgoGraph
+                    graphData={graphData}
+                    onSelectEntity={handleSelectEntity}
+                    onOpenDoc={(docId) => navigate(`/files/${docId}`)}
+                  />
+                </section>
+              ) : (
+                <div className="orch-dossier-stack">
+                  {/* 1. Connections & 2-Hop Chains */}
+                  <section className="panel">
+                    <div className="panel-header">
+                      <h3 className="panel-title">Connections (X —[VERB]→ Y) &amp; Chains</h3>
+                      <span className="panel-meta">
+                        {counts.relations} LINKS · {counts.chains} CHAINS
+                      </span>
+                    </div>
+                    <div className="panel-body">
+                      <RelationsAndChains
+                        relations={entityDossier?.relations || []}
+                        chains={entityDossier?.chains || []}
+                        onSelectEntity={handleSelectEntity}
+                        onSelectDoc={(docId) => navigate(`/files/${docId}`)}
+                        showSourceDoc
+                      />
+                    </div>
+                  </section>
+
+                  {/* 2. Related Claims (click for actual source text!) */}
+                  <section className="panel">
+                    <div className="panel-header">
+                      <h3 className="panel-title">Related Claims &amp; Source Quotes</h3>
+                      <span className="panel-meta">
+                        {counts.claims} CLAIM{counts.claims === 1 ? '' : 'S'}
+                      </span>
+                    </div>
+                    <div className="panel-body">
+                      <ClaimsLedger
+                        claims={entityDossier?.claims || []}
+                        onSelectClaim={(cid) => setActiveClaimId(cid)}
+                      />
+                    </div>
+                  </section>
+
+                  {/* 3. Ranked Source Exhibits */}
+                  <section className="panel">
+                    <div className="panel-header">
+                      <h3 className="panel-title">Ranked Source Exhibits</h3>
+                      <span className="panel-meta">
+                        {counts.documents} DOCUMENT{counts.documents === 1 ? '' : 'S'}
+                      </span>
+                    </div>
+                    <div className="panel-body">
+                      {!entityDossier?.documents || entityDossier.documents.length === 0 ? (
+                        <p className="muted" style={{ fontSize: '0.86rem' }}>
+                          No exhibits match the current trust threshold and date window.
+                        </p>
+                      ) : (
+                        <div className="orch-docs-list">
+                          {entityDossier.documents.map((doc) => {
+                            const trustPct = Math.round((doc.trust_score || 0) * 100);
+                            const tier = trustTierClass(doc.trust_score || 0);
+                            const chunks = Array.isArray(doc.chunks) ? doc.chunks : [];
+                            const isExpanded = Boolean(expandedDocIds[doc.doc_id]);
+                            return (
+                              <article key={doc.doc_id} className="orch-doc-card">
+                                <div className="orch-doc-head">
+                                  <div className="orch-doc-title-wrap">
+                                    <button
+                                      type="button"
+                                      className="orch-doc-title-btn"
+                                      onClick={() => navigate(`/files/${doc.doc_id}`)}
+                                    >
+                                      <span>{doc.title}</span>
+                                      <IconExternalLink size={12} />
+                                    </button>
+                                    <div className="orch-doc-sub mono">
+                                      <span className="format-tag">{doc.source_type}</span>
+                                      {doc.publication_date && <span>PUB {doc.publication_date}</span>}
+                                      <span>CORROBORATED BY {doc.corroboration_count}</span>
+                                      {doc.has_conflict && (
+                                        <span className="orch-conflict-tag">CONFLICT DETECTED</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="orch-doc-right">
+                                    <div className="orch-trust-bar-wrap" title={`Trust score ${trustPct}%`}>
+                                      <div className="orch-trust-track" aria-hidden="true">
+                                        <div
+                                          className={`orch-trust-fill ${tier}`}
+                                          style={{ width: `${Math.min(Math.max(trustPct, 4), 100)}%` }}
+                                        />
+                                      </div>
+                                      <span className={`orch-conf-pill mono ${tier}`}>
+                                        {trustPct}%
+                                      </span>
+                                    </div>
+                                    {chunks.length > 0 && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        aria-expanded={isExpanded}
+                                        onClick={() =>
+                                          setExpandedDocIds((prev) => ({
+                                            ...prev,
+                                            [doc.doc_id]: !prev[doc.doc_id],
+                                          }))
+                                        }
+                                      >
+                                        <span>
+                                          {isExpanded ? 'Hide Excerpts' : `Excerpts (${chunks.length})`}
+                                        </span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => navigate(`/dossier?doc=${encodeURIComponent(doc.doc_id)}`)}
+                                    >
+                                      <span>Dossier</span>
+                                      <IconArrowRight size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                                {isExpanded && chunks.length > 0 && (
+                                  <div className="orch-doc-excerpts">
+                                    {chunks.map((ch, idx) => (
+                                      <blockquote key={ch.chunk_id || idx} className="orch-excerpt-block">
+                                        {(ch.text || '').slice(0, 420)}
+                                        {(ch.text || '').length > 420 ? '…' : ''}
+                                      </blockquote>
+                                    ))}
+                                  </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      <ClaimProvenanceDrawer
+        claimId={activeClaimId}
+        onClose={() => setActiveClaimId(null)}
+        onSelectEntity={handleSelectEntity}
+        onStatusUpdated={handleClaimStatusUpdated}
+      />
     </div>
   );
 }

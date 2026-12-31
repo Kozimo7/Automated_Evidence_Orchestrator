@@ -3,23 +3,33 @@ import { useParams, useNavigate } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge';
 import PipelineProgress from '../components/PipelineProgress';
 import ConfirmDialog from '../components/ConfirmDialog';
+import ClaimProvenanceDrawer from '../components/ClaimProvenanceDrawer';
+import {
+  EntityBucketsGrid,
+  RelationsAndChains,
+  ClaimsLedger,
+} from '../components/EntityDossierPrimitives';
+import { useInvestigation } from '../components/InvestigationContext';
 import { useToast } from '../components/ToastContext';
 import {
   FileTypeIcon,
   IconArrowLeft,
   IconDownload,
   IconOrchestrator,
+  IconDossier,
   IconTrash,
   IconCopy,
   IconCheck,
   IconAlert,
-  IconArrowRight,
   IconRefresh,
+  IconFolder,
 } from '../components/Icons';
 import {
   getEvidence,
   getEvidenceJson,
   getEvidenceDownloadUrl,
+  getDocumentDossier,
+  moveEvidenceInvestigation,
   deleteEvidence,
   triggerGraphIngest,
   retryEvidence,
@@ -38,9 +48,11 @@ export default function EvidenceDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { notify } = useToast();
+  const { investigations, activeInvestigationId, refreshInvestigations } = useInvestigation();
 
   const [evidence, setEvidence] = useState(null);
   const [jsonData, setJsonData] = useState(null);
+  const [dossier, setDossier] = useState(null);
   const [textContent, setTextContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -48,11 +60,13 @@ export default function EvidenceDetail() {
   const [activeTab, setActiveTab] = useState('transcript');
   const [expandedChunks, setExpandedChunks] = useState(() => new Set());
   const [copiedKey, setCopiedKey] = useState('');
+  const [activeClaimId, setActiveClaimId] = useState(null);
 
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isReingesting, setIsReingesting] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isMoving, setIsMoving] = useState(false);
 
   const loadEvidence = useCallback(async () => {
     try {
@@ -61,12 +75,12 @@ export default function EvidenceDetail() {
       setError('');
 
       if (data.status === 'COMPLETED') {
-        try {
-          const json = await getEvidenceJson(id);
-          setJsonData(json);
-        } catch {
-          /* processed JSON may not be ready yet */
-        }
+        const [jsonRes, dossierRes] = await Promise.all([
+          getEvidenceJson(id).catch(() => null),
+          getDocumentDossier(id, activeInvestigationId).catch(() => null),
+        ]);
+        if (jsonRes) setJsonData(jsonRes);
+        if (dossierRes) setDossier(dossierRes);
       }
 
       if (data.file_type === 'text') {
@@ -86,11 +100,11 @@ export default function EvidenceDetail() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, activeInvestigationId]);
 
   useEffect(() => {
     loadEvidence();
-    const interval = setInterval(loadEvidence, 4000);
+    const interval = setInterval(loadEvidence, 5000);
     return () => clearInterval(interval);
   }, [loadEvidence]);
 
@@ -105,11 +119,30 @@ export default function EvidenceDetail() {
     }
   }
 
+  async function handleMoveInvestigation(nextInvId) {
+    setIsMoving(true);
+    try {
+      const updated = await moveEvidenceInvestigation(id, nextInvId || null);
+      setEvidence(updated);
+      await refreshInvestigations();
+      notify(
+        updated.investigation_name
+          ? `Moved exhibit to "${updated.investigation_name}".`
+          : 'Moved exhibit to Unassigned.',
+        'success'
+      );
+    } catch (err) {
+      notify(err.message || 'Failed to move exhibit.', 'error');
+    } finally {
+      setIsMoving(false);
+    }
+  }
+
   async function handleReingestGraph() {
     setIsReingesting(true);
     try {
       await triggerGraphIngest(id);
-      notify('Graph ingestion queued — Celery will extract entities and claims into Neo4j.', 'success');
+      notify('Graph ingestion queued — Celery will extract entities, relations, and claims into Neo4j.', 'success');
     } catch (err) {
       console.error(err);
       notify('Failed to queue graph ingestion. Check Celery worker status.', 'error');
@@ -137,6 +170,7 @@ export default function EvidenceDetail() {
     try {
       await deleteEvidence(id);
       setShowDeleteDialog(false);
+      await refreshInvestigations();
       notify(`Deleted ${evidence?.file_name || 'evidence'} across storage, PostgreSQL, and Neo4j.`, 'success');
       navigate('/files');
     } catch (err) {
@@ -144,6 +178,20 @@ export default function EvidenceDetail() {
       notify('Failed to delete evidence record.', 'error');
       setIsDeleting(false);
     }
+  }
+
+  function handleClaimStatusUpdated(updated) {
+    setDossier((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        claims: (prev.claims || []).map((c) =>
+          c.claim_id === updated.claim_id
+            ? { ...c, status: updated.status, verification_note: updated.verification_note }
+            : c
+        ),
+      };
+    });
   }
 
   function toggleChunk(chunkKey) {
@@ -185,9 +233,13 @@ export default function EvidenceDetail() {
 
   const content = jsonData?.content || '';
   const chunks = Array.isArray(jsonData?.chunks) ? jsonData.chunks : [];
-  const entities = Array.isArray(jsonData?.entities) ? jsonData.entities : [];
-  const claims = Array.isArray(jsonData?.claims) ? jsonData.claims : [];
   const downloadUrl = getEvidenceDownloadUrl(id);
+
+  // Live Neo4j intelligence counts (never rely on empty Module 1 JSON arrays!)
+  const neoEntitiesCount = dossier?.counts?.entities ?? evidence.entity_count ?? 0;
+  const neoRelationsCount = dossier?.counts?.relations ?? 0;
+  const neoClaimsCount = dossier?.counts?.claims ?? evidence.claim_count ?? 0;
+  const totalIntelCount = neoEntitiesCount + neoClaimsCount;
 
   function renderMediaFrame() {
     const type = evidence.file_type;
@@ -195,15 +247,11 @@ export default function EvidenceDetail() {
 
     if (type === 'pdf') {
       return (
-        <object data={downloadUrl} type={mime || 'application/pdf'} className="media-viewer">
-          <div className="media-fallback">
-            <p>Inline PDF preview is not supported in this browser.</p>
-            <a href={downloadUrl} className="btn btn-primary btn-sm">
-              <IconDownload size={14} />
-              <span>Download Original PDF</span>
-            </a>
-          </div>
-        </object>
+        <iframe
+          src={downloadUrl}
+          title={evidence.file_name}
+          className="media-viewer"
+        />
       );
     }
 
@@ -284,7 +332,24 @@ export default function EvidenceDetail() {
                 <span>{evidence.file_type}</span>
               </span>
               <StatusBadge status={evidence.status} />
-              <span className="mono muted" style={{ fontSize: '0.75rem' }}>
+              <label className="detail-inv-inline" title="Assign exhibit to investigation">
+                <IconFolder size={13} />
+                <select
+                  className="select detail-inv-select"
+                  aria-label="Assigned investigation"
+                  value={evidence.investigation_id || ''}
+                  disabled={isMoving}
+                  onChange={(e) => handleMoveInvestigation(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {investigations.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="mono muted" style={{ fontSize: '0.74rem' }}>
                 ID {evidence.id.slice(0, 8)}
               </span>
             </div>
@@ -297,12 +362,10 @@ export default function EvidenceDetail() {
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() =>
-                  navigate(`/orchestrator?q=${encodeURIComponent(evidence.file_name)}`)
-                }
+                onClick={() => navigate(`/dossier?doc=${encodeURIComponent(evidence.id)}`)}
               >
-                <IconOrchestrator size={14} />
-                <span>View in Graph</span>
+                <IconDossier size={14} />
+                <span>Case Dossier</span>
               </button>
               <button
                 type="button"
@@ -367,7 +430,7 @@ export default function EvidenceDetail() {
         </section>
 
         {/* Right Pane: Tabbed Analysis */}
-        <section className="panel detail-pane" aria-label="Normalized analysis and metadata">
+        <section className="panel detail-pane" aria-label="Normalized analysis and Neo4j intelligence">
           <div className="detail-tabs" role="tablist" aria-label="Evidence analysis sections">
             <button
               type="button"
@@ -376,7 +439,7 @@ export default function EvidenceDetail() {
               className={`detail-tab ${activeTab === 'transcript' ? 'detail-tab-active' : ''}`}
               onClick={() => setActiveTab('transcript')}
             >
-              Transcript
+              <span>Transcript</span>
             </button>
             <button
               type="button"
@@ -396,7 +459,7 @@ export default function EvidenceDetail() {
               onClick={() => setActiveTab('extracted')}
             >
               <span>Entities &amp; Claims</span>
-              <span className="tab-count mono">{entities.length + claims.length}</span>
+              <span className="tab-count mono">{totalIntelCount}</span>
             </button>
             <button
               type="button"
@@ -405,7 +468,7 @@ export default function EvidenceDetail() {
               className={`detail-tab ${activeTab === 'metadata' ? 'detail-tab-active' : ''}`}
               onClick={() => setActiveTab('metadata')}
             >
-              Metadata
+              <span>Metadata</span>
             </button>
           </div>
 
@@ -478,65 +541,73 @@ export default function EvidenceDetail() {
 
             {activeTab === 'extracted' && (
               <div className="extracted-view">
-                {entities.length === 0 && claims.length === 0 ? (
+                {evidence.status !== 'COMPLETED' ? (
+                  <p className="muted">Waiting for ingestion and Neo4j graph extraction to finish.</p>
+                ) : totalIntelCount === 0 && neoRelationsCount === 0 ? (
                   <div className="extracted-empty">
                     <p className="muted">
-                      No inline entity or claim list is stored in this file&apos;s normalized JSON. Entities and claims extracted by the local LLM are indexed in Neo4j.
+                      No named entities, relationships, or verifiable claims were extracted into Neo4j from this exhibit&apos;s transcript yet.
                     </p>
-                    {evidence.status === 'COMPLETED' && (
+                    <div className="flex items-center gap-8" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-accent btn-sm"
+                        disabled={isReingesting}
+                        onClick={handleReingestGraph}
+                      >
+                        <IconRefresh size={13} />
+                        <span>{isReingesting ? 'Queuing...' : 'Re-run LLM Extraction'}</span>
+                      </button>
                       <button
                         type="button"
                         className="btn btn-sm"
-                        onClick={() =>
-                          navigate(`/orchestrator?q=${encodeURIComponent(evidence.file_name)}`)
-                        }
-                        style={{ marginTop: 12 }}
+                        onClick={() => navigate(`/dossier?doc=${encodeURIComponent(evidence.id)}`)}
                       >
-                        <IconOrchestrator size={14} />
-                        <span>Inspect Document Subgraph in Orchestrator</span>
-                        <IconArrowRight size={13} />
+                        <IconOrchestrator size={13} />
+                        <span>Open in Case Dossier</span>
                       </button>
-                    )}
+                    </div>
                   </div>
                 ) : (
-                  <>
-                    {entities.length > 0 && (
-                      <div className="extracted-block">
-                        <h3 className="extracted-heading">Entities ({entities.length})</h3>
-                        <div className="entity-pill-list">
-                          {entities.map((ent, idx) => (
-                            <button
-                              key={`${ent.name || idx}-${idx}`}
-                              type="button"
-                              className="entity-chip"
-                              onClick={() =>
-                                navigate(`/orchestrator?q=${encodeURIComponent(ent.name)}`)
-                              }
-                            >
-                              <span>{ent.name}</span>
-                              {ent.type && <span className="mono muted">{ent.type}</span>}
-                            </button>
-                          ))}
-                        </div>
+                  <div className="detail-intel-stack">
+                    <div className="detail-intel-block">
+                      <h3 className="extracted-heading">
+                        Entities ({neoEntitiesCount})
+                      </h3>
+                      <EntityBucketsGrid
+                        entitiesByType={dossier?.entities_by_type}
+                        onSelectEntity={(name) =>
+                          navigate(`/orchestrator?q=${encodeURIComponent(name)}`)
+                        }
+                        compact
+                      />
+                    </div>
+
+                    {neoRelationsCount > 0 && (
+                      <div className="detail-intel-block">
+                        <h3 className="extracted-heading">
+                          Relationships &amp; X → Y → Z Chains ({neoRelationsCount})
+                        </h3>
+                        <RelationsAndChains
+                          relations={dossier?.relations || []}
+                          chains={dossier?.chains || []}
+                          onSelectEntity={(name) =>
+                            navigate(`/orchestrator?q=${encodeURIComponent(name)}`)
+                          }
+                        />
                       </div>
                     )}
 
-                    {claims.length > 0 && (
-                      <div className="extracted-block">
-                        <h3 className="extracted-heading">Claims ({claims.length})</h3>
-                        <div className="claims-list">
-                          {claims.map((claim, idx) => (
-                            <div key={idx} className="claim-row">
-                              <div className="claim-text">
-                                {claim.claim_text ||
-                                  `${claim.subject || ''} ${claim.predicate || ''} ${claim.object || ''}`.trim()}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
+                    <div className="detail-intel-block">
+                      <h3 className="extracted-heading">
+                        Claims ({neoClaimsCount}) — Click any claim to see actual source text
+                      </h3>
+                      <ClaimsLedger
+                        claims={dossier?.claims || []}
+                        onSelectClaim={(cid) => setActiveClaimId(cid)}
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
             )}
@@ -549,6 +620,10 @@ export default function EvidenceDetail() {
                     <dd>{evidence.file_name}</dd>
                   </div>
                   <div className="meta-item">
+                    <dt>Investigation</dt>
+                    <dd>{evidence.investigation_name || 'Unassigned'}</dd>
+                  </div>
+                  <div className="meta-item">
                     <dt>Format / MIME</dt>
                     <dd className="mono">
                       {evidence.file_type} ({evidence.source_mime_type || 'unknown'})
@@ -557,6 +632,12 @@ export default function EvidenceDetail() {
                   <div className="meta-item">
                     <dt>File Size</dt>
                     <dd className="mono">{formatBytes(jsonData?.file_size_bytes)}</dd>
+                  </div>
+                  <div className="meta-item">
+                    <dt>Neo4j Index</dt>
+                    <dd className="mono">
+                      {neoEntitiesCount} Entities · {neoRelationsCount} Relations · {neoClaimsCount} Claims
+                    </dd>
                   </div>
                   <div className="meta-item">
                     <dt>Ingested At</dt>
@@ -602,6 +683,13 @@ export default function EvidenceDetail() {
           </div>
         </section>
       </div>
+
+      <ClaimProvenanceDrawer
+        claimId={activeClaimId}
+        onClose={() => setActiveClaimId(null)}
+        onSelectEntity={(name) => navigate(`/orchestrator?q=${encodeURIComponent(name)}`)}
+        onStatusUpdated={handleClaimStatusUpdated}
+      />
 
       <ConfirmDialog
         open={showDeleteDialog}

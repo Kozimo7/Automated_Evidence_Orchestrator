@@ -1,0 +1,437 @@
+/* Warm Graphite Studio — Tonal Entity Buckets, X→Y→Z Relations, and Claims (zero nested box clutter) */
+
+.entity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  color: var(--ink-primary);
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.entity-pill:hover {
+  border-color: var(--platform-blue-border);
+  background: var(--platform-blue-tint);
+}
+
+.entity-pill-type {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.entity-cross-badge {
+  padding: 1px 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: var(--platform-blue-tint);
+  color: var(--platform-blue);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.entity-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.entity-type-tag.entity-type-person {
+  background: var(--platform-blue-tint);
+  color: var(--platform-blue);
+}
+
+.entity-type-tag.entity-type-organization {
+  background: var(--track-green-tint);
+  color: var(--track-green);
+}
+
+.entity-type-tag.entity-type-location {
+  background: var(--caution-amber-tint);
+  color: var(--caution-amber);
+}
+
+.entity-type-tag.entity-type-asset {
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
+}
+
+/* Buckets Grid — soft tonal surfaces without harsh borders */
+.edp-buckets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.edp-buckets-compact {
+  grid-template-columns: 1fr;
+}
+
+.edp-bucket {
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 13px 14px;
+  gap: 10px;
+}
+
+.edp-bucket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.edp-bucket-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+}
+
+.edp-bucket-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.edp-bucket-body {
+  padding: 0;
+}
+
+.edp-pill-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.edp-empty-mini {
+  font-size: 0.81rem;
+}
+
+/* Relations & Chains */
+.edp-rel-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.edp-chains-block {
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edp-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.edp-subhead-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+}
+
+.edp-chains-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.edp-chain-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 9px 12px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-xs);
+  font-size: 0.85rem;
+}
+
+.edp-node-link {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-weight: 700;
+  font-size: 0.87rem;
+  color: var(--ink-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.edp-node-link:hover {
+  background: var(--platform-blue-tint);
+  color: var(--platform-blue);
+}
+
+.edp-verb-pill {
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: var(--bg-hover);
+  border-radius: 6px;
+  color: var(--ink-secondary);
+}
+
+.edp-rel-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.edp-rel-search {
+  max-width: 380px;
+}
+
+.edp-verb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.edp-verb-chip {
+  padding: 4px 10px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.edp-verb-chip:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.edp-verb-chip-active {
+  background: var(--platform-blue);
+  color: var(--ink-inverse);
+}
+
+.edp-verb-chip-active:hover {
+  background: var(--platform-blue-hover);
+  color: var(--ink-inverse);
+}
+
+.edp-rel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.edp-rel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-xs);
+  flex-wrap: wrap;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.edp-rel-row:hover {
+  background: var(--bg-hover);
+}
+
+.edp-rel-triple {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.edp-rel-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.edp-date-range {
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+.edp-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 3px 9px;
+  background: var(--platform-blue-tint);
+  border: none;
+  border-radius: 6px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--platform-blue);
+  cursor: pointer;
+}
+
+.edp-doc-chip:hover {
+  text-decoration: underline;
+}
+
+/* Claims Ledger — spacious soft cards */
+.edp-claims-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edp-claims-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edp-claim-card {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.edp-claim-card:hover {
+  border-color: var(--platform-blue-border);
+  background: var(--bg-hover);
+}
+
+.edp-claim-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.edp-claim-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stance-pill,
+.claim-status-pill {
+  padding: 2px 8px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-pill);
+}
+
+.stance-supports {
+  background: var(--track-green-tint);
+  color: var(--track-green);
+}
+
+.stance-contradicts {
+  background: var(--signal-red-tint);
+  color: var(--signal-red);
+}
+
+.claim-status-pill.status-verified {
+  background: var(--track-green-tint);
+  color: var(--track-green);
+}
+
+.claim-status-pill.status-disputed {
+  background: var(--signal-red-tint);
+  color: var(--signal-red);
+}
+
+.claim-status-pill.status-unverified {
+  background: var(--caution-amber-tint);
+  color: var(--caution-amber);
+}
+
+.edp-corrob-tag {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--platform-blue);
+}
+
+.edp-inspect-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--platform-blue);
+}
+
+.edp-claim-statement {
+  font-size: 0.93rem;
+  font-weight: 600;
+  line-height: 1.48;
+  color: var(--ink-primary);
+}
+
+.edp-claim-quote-preview {
+  font-size: 0.81rem;
+  color: var(--ink-secondary);
+  padding: 7px 11px;
+  background: var(--bg-canvas);
+  border-radius: var(--radius-xs);
+}
+
+.edp-claim-doc-foot {
+  font-size: 0.72rem;
+}
+
+@media (max-width: 780px) {
+  .edp-buckets {
+    grid-template-columns: 1fr;
+  }
+}

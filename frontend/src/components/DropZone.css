@@ -5,8 +5,8 @@
   gap: 16px;
   padding: 18px 20px;
   background: var(--bg-canvas);
-  border: 1.5px dashed var(--border-default);
-  border-radius: var(--radius-xs);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out);
@@ -19,9 +19,9 @@
 }
 
 .dropzone-active {
-  border-color: var(--signal-red);
+  border-color: var(--platform-blue);
   border-style: solid;
-  background: var(--signal-red-tint);
+  background: var(--platform-blue-tint);
 }
 
 .dropzone-uploading {
@@ -38,20 +38,21 @@
 }
 
 .dropzone-icon-box {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  color: var(--ink-primary);
+  border: 1px solid var(--border-subtle);
+  color: var(--platform-blue);
   flex-shrink: 0;
 }
 
 .dropzone-active .dropzone-icon-box {
-  background: var(--signal-red);
-  border-color: var(--signal-red);
+  background: var(--platform-blue);
+  border-color: var(--platform-blue);
   color: var(--ink-inverse);
 }
 

@@ -3,17 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import DropZone from '../components/DropZone';
 import MetricStrip from '../components/MetricStrip';
 import StatusBadge from '../components/StatusBadge';
+import { useInvestigation } from '../components/InvestigationContext';
 import { useToast } from '../components/ToastContext';
 import {
   FileTypeIcon,
   IconUpload,
   IconOrchestrator,
+  IconDossier,
   IconArrowRight,
   IconCopy,
   IconCheck,
   IconVault,
   IconAlert,
   IconRefresh,
+  IconFolder,
 } from '../components/Icons';
 import { uploadFiles, listEvidence, getStats, getSystemInfo, retryEvidence } from '../api/client';
 import './Dashboard.css';
@@ -33,6 +36,11 @@ function formatTimestamp(iso) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { notify } = useToast();
+  const {
+    activeInvestigationId,
+    activeInvestigation,
+    refreshInvestigations,
+  } = useInvestigation();
   const uploadInputRef = useRef(null);
 
   const [files, setFiles] = useState([]);
@@ -46,10 +54,14 @@ export default function Dashboard() {
 
   const loadData = useCallback(async () => {
     try {
+      const filters =
+        activeInvestigationId && activeInvestigationId !== 'all'
+          ? { investigation_id: activeInvestigationId }
+          : {};
       const [filesData, statsData, infoData] = await Promise.all([
-        listEvidence(),
-        getStats(),
-        getSystemInfo().catch(() => null),
+        listEvidence(filters),
+        getStats(activeInvestigationId),
+        getSystemInfo(activeInvestigationId).catch(() => null),
       ]);
       setFiles(Array.isArray(filesData) ? filesData : []);
       setStats(statsData || { total: 0, by_status: {}, by_type: {} });
@@ -62,7 +74,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeInvestigationId]);
 
   useEffect(() => {
     loadData();
@@ -73,9 +85,13 @@ export default function Dashboard() {
   async function handleUpload(selectedFiles) {
     setIsUploading(true);
     try {
-      const result = await uploadFiles(selectedFiles);
-      notify(result.summary_message || `Uploaded ${selectedFiles.length} file(s) to pipeline.`, 'success');
-      await loadData();
+      const result = await uploadFiles(selectedFiles, activeInvestigationId);
+      notify(
+        result.summary_message ||
+          `Uploaded ${selectedFiles.length} file(s)${activeInvestigation ? ` into ${activeInvestigation.name}` : ''}.`,
+        'success'
+      );
+      await Promise.all([loadData(), refreshInvestigations()]);
     } catch (err) {
       notify('Upload failed. Verify that the FastAPI ingestion service is running.', 'error');
       console.error(err);
@@ -121,17 +137,26 @@ export default function Dashboard() {
         <div className="page-header-copy">
           <h1>Overview &amp; Evidence Dispatch</h1>
           <p>
-            Local-first evidence intake, SHA-256 provenance verification, and Neo4j GraphRAG pipeline status.
+            Local-first evidence intake, SHA-256 provenance verification, and Neo4j GraphRAG pipeline status
+            {activeInvestigation ? ` — scoped to ${activeInvestigation.name}` : ''}.
           </p>
         </div>
         <div className="page-header-actions">
           <button
             type="button"
             className="btn"
+            onClick={() => navigate('/dossier')}
+          >
+            <IconDossier size={15} />
+            <span>Case Dossier</span>
+          </button>
+          <button
+            type="button"
+            className="btn"
             onClick={() => navigate('/orchestrator')}
           >
             <IconOrchestrator size={15} />
-            <span>Open Orchestrator</span>
+            <span>Orchestrator</span>
           </button>
           <button
             type="button"
@@ -191,6 +216,17 @@ export default function Dashboard() {
           </div>
 
           <div className="overview-drop-wrap">
+            <div className="flex items-center gap-6 mono muted" style={{ fontSize: '0.72rem', marginBottom: 8 }}>
+              <IconFolder size={13} />
+              <span>
+                TARGET PROJECT:{' '}
+                <strong style={{ color: 'var(--ink-primary)' }}>
+                  {activeInvestigation
+                    ? activeInvestigation.name
+                    : 'Unassigned (select an investigation in the sidebar to auto-assign)'}
+                </strong>
+              </span>
+            </div>
             <DropZone
               onUpload={handleUpload}
               isUploading={isUploading}
@@ -210,7 +246,7 @@ export default function Dashboard() {
               <div className="empty-state-icon">
                 <IconVault size={28} />
               </div>
-              <h3>No evidence files ingested yet</h3>
+              <h3>No evidence files in this investigation yet</h3>
               <p>
                 Drop PDFs, office documents, spreadsheets, emails, photos, or recordings above to begin local normalization and graph extraction.
               </p>
@@ -226,8 +262,8 @@ export default function Dashboard() {
                 <thead>
                   <tr>
                     <th scope="col">Document</th>
-                    <th scope="col">Format</th>
                     <th scope="col">Status</th>
+                    <th scope="col" className="col-num">Entities / Claims</th>
                     <th scope="col" className="col-num">SHA-256</th>
                     <th scope="col" className="col-num">Ingested</th>
                   </tr>
@@ -257,9 +293,6 @@ export default function Dashboard() {
                         </div>
                       </td>
                       <td>
-                        <span className="format-tag">{file.file_type}</span>
-                      </td>
-                      <td>
                         <div className="flex items-center gap-8">
                           <StatusBadge status={file.status} />
                           {(file.status === 'PROCESSING' || file.status === 'PENDING') &&
@@ -281,6 +314,15 @@ export default function Dashboard() {
                             </button>
                           )}
                         </div>
+                      </td>
+                      <td className="col-num">
+                        {file.status === 'COMPLETED' ? (
+                          <span className="mono" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                            {file.entity_count ?? 0}E · {file.claim_count ?? 0}C
+                          </span>
+                        ) : (
+                          <span className="muted mono">—</span>
+                        )}
                       </td>
                       <td className="col-num">
                         <button
@@ -346,7 +388,7 @@ export default function Dashboard() {
                     </ul>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.84rem', marginTop: 10 }}>
-                      Graph contains no nodes yet. Upload and complete a file to populate entities and claims.
+                      Graph contains no nodes in this scope yet. Upload and complete a file to populate entities and claims.
                     </p>
                   )}
                 </>
@@ -359,17 +401,17 @@ export default function Dashboard() {
                 <button
                   type="button"
                   className="btn btn-accent btn-sm"
-                  onClick={() => navigate('/orchestrator')}
+                  onClick={() => navigate('/dossier')}
                 >
-                  <span>Investigate Graph</span>
+                  <span>Case Dossier</span>
                   <IconArrowRight size={14} />
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => navigate('/processing')}
+                  onClick={() => navigate('/orchestrator')}
                 >
-                  <span>Processing Queue</span>
+                  <span>Orchestrator</span>
                 </button>
               </div>
             </div>
